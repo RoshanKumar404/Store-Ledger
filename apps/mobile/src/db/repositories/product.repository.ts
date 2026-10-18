@@ -1,0 +1,108 @@
+import type { ISqliteDriver } from '../drivers/driver.interface';
+import type {
+  IProductRepository,
+  ProductInput,
+  ProductRow,
+  ProductWithStock,
+} from './interfaces/product.interface';
+import { toLikeInfix } from '../utils/escape-like';
+
+/**
+ * ProductRepository
+ *
+ * Handles product persistence, search queries with escaped LIKE wildcards,
+ * and derived stock aggregation (§4).
+ */
+export class ProductRepository implements IProductRepository {
+  constructor(private driver: ISqliteDriver) {}
+
+  async findById(id: string): Promise<ProductRow | null> {
+    return await this.driver.getFirstAsync<ProductRow>(
+      `SELECT * FROM product WHERE id = ? AND deleted_at IS NULL;`,
+      [id],
+    );
+  }
+
+  /**
+   * Find products with dynamically aggregated stock (§4 derived stock formula)
+   * Excludes rejected stock movements.
+   */
+  async findAllWithStock(
+    searchQuery?: string,
+    lowStockOnly: boolean = false,
+  ): Promise<ProductWithStock[]> {
+    let sql = `
+      SELECT 
+        p.id,
+        p.name,
+        p.unit,
+        p.price_paise,
+        p.low_stock_milli,
+        p.barcode,
+        p.deleted_at,
+        COALESCE(SUM(m.delta_milli), 0) AS stock_milli
+      FROM product p
+      LEFT JOIN stock_movement m ON m.product_id = p.id
+        AND NOT EXISTS (
+          SELECT 1 FROM movement_review r
+          WHERE r.movement_id = m.id AND r.decision = 'REJECTED'
+        )
+      WHERE p.deleted_at IS NULL
+    `;
+
+    const params: unknown[] = [];
+
+    if (searchQuery && searchQuery.trim().length > 0) {
+      const cleanTerm = searchQuery.trim();
+      const pattern = toLikeInfix(cleanTerm);
+      sql += ` AND (p.name LIKE ? ESCAPE '\\' OR p.barcode = ?)`;
+      params.push(pattern, cleanTerm);
+    }
+
+    sql += ` GROUP BY p.id`;
+
+    if (lowStockOnly) {
+      sql += ` HAVING stock_milli <= p.low_stock_milli`;
+    }
+
+    sql += ` ORDER BY p.name COLLATE NOCASE ASC;`;
+
+    return await this.driver.getAllAsync<ProductWithStock>(sql, params);
+  }
+
+  async upsert(product: ProductInput): Promise<void> {
+    await this.driver.runAsync(
+      `
+      INSERT INTO product (id, name, unit, price_paise, low_stock_milli, barcode, deleted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        unit = excluded.unit,
+        price_paise = excluded.price_paise,
+        low_stock_milli = excluded.low_stock_milli,
+        barcode = excluded.barcode,
+        deleted_at = excluded.deleted_at;
+      `,
+      [
+        product.id,
+        product.name.trim(),
+        product.unit,
+        product.price_paise,
+        product.low_stock_milli ?? 0,
+        product.barcode ?? null,
+        product.deleted_at ?? null,
+      ],
+    );
+  }
+
+  async softDelete(id: string, deletedAt: number = Date.now()): Promise<void> {
+    await this.driver.runAsync(`UPDATE product SET deleted_at = ? WHERE id = ?;`, [deletedAt, id]);
+  }
+
+  async count(): Promise<number> {
+    const row = await this.driver.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM product WHERE deleted_at IS NULL;`,
+    );
+    return row?.count ?? 0;
+  }
+}
