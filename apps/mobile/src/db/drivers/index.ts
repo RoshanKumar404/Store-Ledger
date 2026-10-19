@@ -1,3 +1,3 @@
 export * from './driver.interface';
-export * from './expo-driver';
-export * from './node-driver';
+export type { ExpoSqliteDriver } from './expo-driver';
+

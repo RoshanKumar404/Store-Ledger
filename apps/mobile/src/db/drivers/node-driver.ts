@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import type { ISqliteDriver, QueryResult } from './driver.interface';
 
 /**
@@ -8,9 +7,13 @@ import type { ISqliteDriver, QueryResult } from './driver.interface';
  * Used for fast, headless, and deterministic unit tests and CI runners without Android emulators.
  */
 export class NodeSqliteDriver implements ISqliteDriver {
-  private db: DatabaseSync;
+  private db: any;
 
   constructor(filePath: string = ':memory:') {
+    // Dynamically load node:sqlite using variable so Metro bundler does not flag it in mobile runtime
+    const nodeSqliteMod = 'node:sqlite';
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require(nodeSqliteMod);
     this.db = new DatabaseSync(filePath);
   }
 

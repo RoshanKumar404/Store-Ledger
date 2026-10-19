@@ -1,3 +1,4 @@
+import * as SQLite from 'expo-sqlite';
 import type { SQLiteDatabase, SQLiteBindValue } from 'expo-sqlite';
 import type { ISqliteDriver, QueryResult } from './driver.interface';
 
@@ -6,7 +7,6 @@ import type { ISqliteDriver, QueryResult } from './driver.interface';
  *
  * Concrete implementation of ISqliteDriver using modern expo-sqlite (SDK 52+).
  * Runs on Android and iOS devices and emulators.
- * expo-sqlite is loaded dynamically at runtime so Node.js unit tests can run headless without React Native assets-registry errors.
  */
 export class ExpoSqliteDriver implements ISqliteDriver {
   private db: SQLiteDatabase;
@@ -16,8 +16,11 @@ export class ExpoSqliteDriver implements ISqliteDriver {
   }
 
   static async create(databaseName: string = 'kirana_ledger.db'): Promise<ExpoSqliteDriver> {
-    const SQLite = await import('expo-sqlite');
-    const db = await SQLite.openDatabaseAsync(databaseName);
+    const openFn = SQLite.openDatabaseAsync ?? (SQLite as any).default?.openDatabaseAsync;
+    if (typeof openFn !== 'function') {
+      throw new Error(`expo-sqlite openDatabaseAsync is not available. Native keys: ${Object.keys(SQLite).join(', ')}`);
+    }
+    const db = await openFn(databaseName);
     return new ExpoSqliteDriver(db);
   }
 

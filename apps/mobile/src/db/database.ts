@@ -1,6 +1,4 @@
 import type { ISqliteDriver } from './drivers/driver.interface';
-import { ExpoSqliteDriver } from './drivers/expo-driver';
-import { NodeSqliteDriver } from './drivers/node-driver';
 import { Migrator } from './migrator';
 import { ProductRepository } from './repositories/product.repository';
 import { CustomerRepository } from './repositories/customer.repository';
@@ -84,6 +82,7 @@ let defaultDatabaseInstance: AppDatabase | null = null;
  */
 export async function getDatabase(databaseName: string = 'kirana_ledger.db'): Promise<AppDatabase> {
   if (!defaultDatabaseInstance) {
+    const { ExpoSqliteDriver } = await import('./drivers/expo-driver');
     const driver = await ExpoSqliteDriver.create(databaseName);
     defaultDatabaseInstance = new AppDatabase(driver);
     await defaultDatabaseInstance.init();
@@ -91,12 +90,3 @@ export async function getDatabase(databaseName: string = 'kirana_ledger.db'): Pr
   return defaultDatabaseInstance;
 }
 
-/**
- * Factory for fast, isolated in-memory testing in Node.js
- */
-export async function createTestDatabase(): Promise<AppDatabase> {
-  const driver = NodeSqliteDriver.createInMemory();
-  const db = new AppDatabase(driver);
-  await db.init();
-  return db;
-}

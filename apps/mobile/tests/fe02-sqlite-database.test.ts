@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createTestDatabase, AppDatabase, escapeLike } from '../src/db';
+import { createTestDatabase, AppDatabase, escapeLike } from '../src/db/testing';
 import { CreateSalePayloadSchema } from '@kirana/shared';
 import { generateUuid } from '../src/db/utils/id-generator';
 

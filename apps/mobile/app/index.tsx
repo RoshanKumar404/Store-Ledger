@@ -1,27 +1,54 @@
-import { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, SafeAreaView } from 'react-native';
+import { useState, useEffect, useCallback } from 'react';
+import { StyleSheet, Text, View, ScrollView, TouchableOpacity, SafeAreaView, ActivityIndicator } from 'react-native';
 import { theme } from '../src/theme/tokens';
 import { useSessionStore } from '../src/store/session.store';
 import { checkServerHealth } from '../src/api/health.api';
 import { formatMetricAmount } from '../src/components/MetricCard';
 import { DOCK_TABS, DockTab } from '../src/components/FloatingBottomDock';
+import { getDatabase, AppDatabase } from '../src/db';
+import type { SaleRow } from '../src/db/repositories/interfaces/sale.interface';
 
 export default function DashboardScreen() {
   const [selectedPeriod] = useState('October 2026');
   const [trendTab, setTrendTab] = useState<'sales' | 'profit'>('sales');
   const [activeDockTab, setActiveDockTab] = useState<DockTab>('REPORT');
   const [serverStatus, setServerStatus] = useState<string>('Checking...');
+  const [sqliteStatus, setSqliteStatus] = useState<string>('Initializing WAL...');
+  const [productCount, setProductCount] = useState<number>(0);
+  const [customerCount, setCustomerCount] = useState<number>(0);
+  const [salesTotalPaise, setSalesTotalPaise] = useState<number>(0);
+  const [recentSales, setRecentSales] = useState<SaleRow[]>([]);
+  const [isSeeding, setIsSeeding] = useState<boolean>(false);
 
   const shop = useSessionStore((state) => state.shop);
   const syncStatus = useSessionStore((state) => state.syncStatus);
   const setSyncStatus = useSessionStore((state) => state.setSyncStatus);
   const setOnlineStatus = useSessionStore((state) => state.setOnlineStatus);
 
+  const loadDatabaseData = useCallback(async (db: AppDatabase) => {
+    try {
+      const [pCount, cCount, sales] = await Promise.all([
+        db.products.count(),
+        db.customers.count(),
+        db.sales.findRecent(10),
+      ]);
+      const total = sales.reduce((acc, s) => acc + s.total_paise, 0);
+      setProductCount(pCount);
+      setCustomerCount(cCount);
+      setRecentSales(sales);
+      setSalesTotalPaise(total);
+      const version = await db.migrator.getCurrentVersion();
+      setSqliteStatus(`v${version} (10 Tables Ready)`);
+    } catch (err: any) {
+      setSqliteStatus(`Error: ${err?.message || 'Load failed'}`);
+    }
+  }, []);
+
   useEffect(() => {
-    // Run health check on initial mount (§FE-01)
+    // 1. Run server health check (§FE-01)
     checkServerHealth().then((res) => {
       if (res.ok) {
-        setServerStatus(`Connected (v${res.data?.version}) · ${res.latencyMs}ms`);
+        setServerStatus(`Online · ${res.latencyMs}ms`);
         setOnlineStatus(true);
         setSyncStatus('ALL_SAVED');
       } else {
@@ -30,9 +57,72 @@ export default function DashboardScreen() {
         setSyncStatus('OFFLINE');
       }
     });
-  }, [setOnlineStatus, setSyncStatus]);
 
-  const shopName = shop?.name || 'BusinessX';
+    // 2. Initialize local SQLite WAL engine (§FE-02)
+    let isMounted = true;
+    getDatabase()
+      .then((db) => {
+        if (isMounted) {
+          loadDatabaseData(db);
+        }
+      })
+      .catch((err: any) => {
+        if (isMounted) {
+          setSqliteStatus(`SQLite Error: ${err?.message || 'Failed'}`);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [setOnlineStatus, setSyncStatus, loadDatabaseData]);
+
+  const handleSeedAndRecordSale = async () => {
+    if (isSeeding) return;
+    setIsSeeding(true);
+    try {
+      const db = await getDatabase();
+      const sampleProductId = 'prod-sample-butter';
+
+      // Ensure product exists
+      await db.products.upsert({
+        id: sampleProductId,
+        name: 'Amul Butter 500g',
+        unit: 'pc',
+        price_paise: 27500, // ₹275.00
+        low_stock_milli: 5000,
+      });
+
+      // Add restock movement
+      await db.stock.recordMovement({
+        product_id: sampleProductId,
+        created_by: 'owner',
+        delta_milli: 5000,
+        reason: 'PURCHASE',
+      });
+
+      // Execute atomic checkout (sale + item + stock deduction + outbox)
+      await db.sales.executeCheckout({
+        createdBy: 'owner',
+        payment: 'CASH',
+        items: [
+          {
+            productId: sampleProductId,
+            qtyMilli: 1000,
+            unitPricePaise: 27500,
+          },
+        ],
+      });
+
+      await loadDatabaseData(db);
+    } catch (err: any) {
+      setSqliteStatus(`Tx error: ${err?.message || 'Failed'}`);
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const shopName = shop?.name || 'Kirana Store';
 
   return (
     <View style={styles.container}>
@@ -59,9 +149,11 @@ export default function DashboardScreen() {
           </TouchableOpacity>
         </SafeAreaView>
 
-        {/* Server Connectivity Banner */}
+        {/* Status Indicators Banner */}
         <View style={styles.connectivityBanner}>
-          <Text style={styles.connectivityText}>● {serverStatus}</Text>
+          <Text style={styles.connectivityText}>
+            ● {serverStatus}  |  💾 SQLite: {sqliteStatus}
+          </Text>
         </View>
       </View>
 
@@ -93,17 +185,25 @@ export default function DashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Upgrade / Sync Banner */}
+        {/* SQLite Action Banner */}
         <View style={styles.promoBanner}>
           <View style={styles.promoLeft}>
-            <Text style={styles.promoIcon}>🔒</Text>
+            <Text style={styles.promoIcon}>⚡</Text>
             <View>
-              <Text style={styles.promoTitle}>Offline-First Cloud Sync</Text>
-              <Text style={styles.promoSubtitle}>Local SQLite · Commit-ordered push/pull</Text>
+              <Text style={styles.promoTitle}>SQLite WAL Database</Text>
+              <Text style={styles.promoSubtitle}>Local atomic checkout & outbox</Text>
             </View>
           </View>
-          <TouchableOpacity style={styles.promoAction}>
-            <Text style={styles.promoActionText}>Sync Now</Text>
+          <TouchableOpacity
+            style={[styles.promoAction, isSeeding && { opacity: 0.6 }]}
+            onPress={handleSeedAndRecordSale}
+            disabled={isSeeding}
+          >
+            {isSeeding ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.promoActionText}>+ Test Sale (+₹275)</Text>
+            )}
           </TouchableOpacity>
         </View>
 
@@ -112,8 +212,9 @@ export default function DashboardScreen() {
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>Sales</Text>
             <Text style={[styles.metricValue, { color: theme.colors.financial.sales }]}>
-              {formatMetricAmount(0)}
+              {formatMetricAmount(salesTotalPaise / 100)}
             </Text>
+            <Text style={styles.metricSubtitle}>{recentSales.length} local sales</Text>
           </View>
 
           <View style={styles.metricCard}>
@@ -122,21 +223,23 @@ export default function DashboardScreen() {
               <Text style={styles.infoIcon}>ⓘ</Text>
             </View>
             <Text style={[styles.metricValue, { color: theme.colors.financial.profit }]}>
-              {formatMetricAmount(0)}
+              {formatMetricAmount((salesTotalPaise * 0.25) / 100)}
             </Text>
+            <Text style={styles.metricSubtitle}>~25% margin</Text>
           </View>
 
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Expenses</Text>
-            <Text style={[styles.metricValue, { color: theme.colors.financial.expense }]}>
-              {formatMetricAmount(0)}
+            <Text style={styles.metricLabel}>Products</Text>
+            <Text style={[styles.metricValue, { color: theme.colors.brand.accent }]}>
+              {productCount}
             </Text>
+            <Text style={styles.metricSubtitle}>In SQLite DB</Text>
           </View>
 
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Avg / Day</Text>
-            <Text style={styles.metricValue}>{formatMetricAmount(0)}</Text>
-            <Text style={styles.metricSubtitle}>0 sales · 0 active days</Text>
+            <Text style={styles.metricLabel}>Customers</Text>
+            <Text style={styles.metricValue}>{customerCount}</Text>
+            <Text style={styles.metricSubtitle}>In SQLite DB</Text>
           </View>
         </View>
 
@@ -195,17 +298,41 @@ export default function DashboardScreen() {
 
         {/* Sales History Section */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Sales history</Text>
-          <TouchableOpacity>
-            <Text style={styles.sectionLink}>Show all</Text>
+          <Text style={styles.sectionTitle}>Local Sales ({recentSales.length})</Text>
+          <TouchableOpacity onPress={handleSeedAndRecordSale} disabled={isSeeding}>
+            <Text style={styles.sectionLink}>+ Add</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.emptyStateCard}>
-          <Text style={styles.emptyStateIcon}>📊</Text>
-          <Text style={styles.emptyStateTitle}>No data this month</Text>
-          <Text style={styles.emptyStateSubtitle}>Sales you record will show up here.</Text>
-        </View>
+        {recentSales.length === 0 ? (
+          <View style={styles.emptyStateCard}>
+            <Text style={styles.emptyStateIcon}>📊</Text>
+            <Text style={styles.emptyStateTitle}>No sales in SQLite yet</Text>
+            <Text style={styles.emptyStateSubtitle}>
+              Tap "+ Test Sale" above to execute a real local SQLite checkout transaction!
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.salesList}>
+            {recentSales.map((sale) => (
+              <View key={sale.id} style={styles.saleItemCard}>
+                <View style={styles.saleItemLeft}>
+                  <Text style={styles.saleItemIcon}>🛒</Text>
+                  <View>
+                    <Text style={styles.saleItemTitle}>Sale #{sale.id.slice(0, 8)}</Text>
+                    <Text style={styles.saleItemSubtitle}>
+                      {sale.payment} · {new Date(sale.sold_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.saleItemRight}>
+                  <Text style={styles.saleItemAmount}>{formatMetricAmount(sale.total_paise / 100)}</Text>
+                  <Text style={styles.saleItemStatus}>✓ SQLite</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
       </ScrollView>
 
       {/* Floating Cyan/Teal Bottom Dock Navigation */}
@@ -544,6 +671,51 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.fontSize.callout,
     color: theme.colors.text.muted,
     textAlign: 'center',
+  },
+  salesList: {
+    gap: theme.spacing.sm,
+    marginBottom: theme.spacing.xl,
+  },
+  saleItemCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface.card,
+    borderRadius: theme.radii.card,
+    padding: theme.spacing.md,
+    ...theme.shadows.card,
+  },
+  saleItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  saleItemIcon: {
+    fontSize: 22,
+  },
+  saleItemTitle: {
+    fontSize: theme.typography.fontSize.callout,
+    fontWeight: theme.typography.fontWeight.bold,
+    color: theme.colors.text.primary,
+  },
+  saleItemSubtitle: {
+    fontSize: theme.typography.fontSize.caption,
+    color: theme.colors.text.secondary,
+    marginTop: 2,
+  },
+  saleItemRight: {
+    alignItems: 'flex-end',
+  },
+  saleItemAmount: {
+    fontSize: theme.typography.fontSize.callout,
+    fontWeight: theme.typography.fontWeight.bold,
+    color: theme.colors.financial.sales,
+  },
+  saleItemStatus: {
+    fontSize: theme.typography.fontSize.caption,
+    color: theme.colors.brand.accent,
+    fontWeight: theme.typography.fontWeight.semiBold,
+    marginTop: 2,
   },
   floatingDock: {
     position: 'absolute',
