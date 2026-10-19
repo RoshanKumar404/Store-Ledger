@@ -1,5 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, SafeAreaView, ActivityIndicator } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  SafeAreaView,
+  ActivityIndicator,
+} from 'react-native';
 import { theme } from '../src/theme/tokens';
 import { useSessionStore } from '../src/store/session.store';
 import { checkServerHealth } from '../src/api/health.api';
@@ -152,7 +160,7 @@ export default function DashboardScreen() {
         {/* Status Indicators Banner */}
         <View style={styles.connectivityBanner}>
           <Text style={styles.connectivityText}>
-            ● {serverStatus}  |  💾 SQLite: {sqliteStatus}
+            ● {serverStatus} | 💾 SQLite: {sqliteStatus}
           </Text>
         </View>
       </View>
@@ -321,12 +329,18 @@ export default function DashboardScreen() {
                   <View>
                     <Text style={styles.saleItemTitle}>Sale #{sale.id.slice(0, 8)}</Text>
                     <Text style={styles.saleItemSubtitle}>
-                      {sale.payment} · {new Date(sale.sold_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {sale.payment} ·{' '}
+                      {new Date(sale.sold_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </Text>
                   </View>
                 </View>
                 <View style={styles.saleItemRight}>
-                  <Text style={styles.saleItemAmount}>{formatMetricAmount(sale.total_paise / 100)}</Text>
+                  <Text style={styles.saleItemAmount}>
+                    {formatMetricAmount(sale.total_paise / 100)}
+                  </Text>
                   <Text style={styles.saleItemStatus}>✓ SQLite</Text>
                 </View>
               </View>

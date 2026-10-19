@@ -3,14 +3,16 @@ import helmet from '@fastify/helmet';
 import { validateEnv, EnvConfig } from './config/env.js';
 import { setupErrorHandler } from './errors/error-handler.js';
 import { getLoggerConfig, generateRequestId } from './utils/logger.js';
+import { setupRateLimiting } from './middleware/rate-limit.js';
 import { healthRoutes } from './routes/health.route.js';
+import { authRoutes } from './routes/auth.route.js';
 
 export interface BuildAppOptions extends FastifyServerOptions {
   envConfig?: EnvConfig;
 }
 
 /**
- * Fastify Application Factory (§BE-01)
+ * Fastify Application Factory (§BE-01, §BE-03, §BE-04)
  * Follows Dependency Inversion and Factory pattern.
  * Allows instantiation in tests without binding to physical sockets.
  */
@@ -43,11 +45,15 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     crossOriginEmbedderPolicy: false,
   });
 
-  // 2. Global Error & 404 Handlers enforcing contract shape
+  // 2. Abuse Controls & Rate Limiting (§BE-03, §8.3)
+  setupRateLimiting(app);
+
+  // 3. Global Error & 404 Handlers enforcing contract shape
   setupErrorHandler(app);
 
-  // 3. Register Core Routes
+  // 4. Register Core Routes
   app.register(healthRoutes);
+  app.register(authRoutes);
 
   return app;
 }

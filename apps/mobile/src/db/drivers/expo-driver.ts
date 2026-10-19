@@ -18,7 +18,9 @@ export class ExpoSqliteDriver implements ISqliteDriver {
   static async create(databaseName: string = 'kirana_ledger.db'): Promise<ExpoSqliteDriver> {
     const openFn = SQLite.openDatabaseAsync ?? (SQLite as any).default?.openDatabaseAsync;
     if (typeof openFn !== 'function') {
-      throw new Error(`expo-sqlite openDatabaseAsync is not available. Native keys: ${Object.keys(SQLite).join(', ')}`);
+      throw new Error(
+        `expo-sqlite openDatabaseAsync is not available. Native keys: ${Object.keys(SQLite).join(', ')}`,
+      );
     }
     const db = await openFn(databaseName);
     return new ExpoSqliteDriver(db);

@@ -89,4 +89,3 @@ export async function getDatabase(databaseName: string = 'kirana_ledger.db'): Pr
   }
   return defaultDatabaseInstance;
 }
-

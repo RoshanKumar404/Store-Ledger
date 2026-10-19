@@ -95,7 +95,20 @@ export function setupErrorHandler(app: FastifyInstance): void {
         });
       }
 
-      // 6. Generic/Unhandled 500 Errors - Zero Stack Trace Disclosure
+      // 6. Fastify Rate Limiting (429)
+      if (
+        ('statusCode' in error && error.statusCode === 429) ||
+        ('code' in error && error.code === 'FST_ERR_RATE_LIMIT')
+      ) {
+        return reply.status(429).send({
+          error: {
+            code: 'TOO_MANY_REQUESTS',
+            message: error.message || 'Rate limit exceeded. Please retry later.',
+          },
+        });
+      }
+
+      // 7. Generic/Unhandled 500 Errors - Zero Stack Trace Disclosure
       const rawStatusCode =
         'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : 500;
       const finalStatusCode = rawStatusCode >= 400 && rawStatusCode < 600 ? rawStatusCode : 500;

@@ -23,6 +23,8 @@ async function startServer(): Promise<void> {
       app.log.info(`Received ${signal}, initiating graceful shutdown...`);
       try {
         await app.close();
+        const { closeDbPool } = await import('./db/pool.js');
+        await closeDbPool();
         app.log.info('Server gracefully closed.');
         process.exit(0);
       } catch (closeErr) {

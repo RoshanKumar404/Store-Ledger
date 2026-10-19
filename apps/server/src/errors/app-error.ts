@@ -23,6 +23,20 @@ export class BadRequestError extends AppError {
   }
 }
 
+export class ValidationError extends AppError {
+  constructor(message = 'Validation failed', code = 'VALIDATION') {
+    super(400, code, message);
+    this.name = 'ValidationError';
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message = 'Resource conflict', code = 'CONFLICT') {
+    super(409, code, message);
+    this.name = 'ConflictError';
+  }
+}
+
 export class UnauthorizedError extends AppError {
   constructor(message = 'Unauthorized', code = 'UNAUTHORIZED') {
     super(401, code, message);
