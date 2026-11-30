@@ -981,8 +981,9 @@ export const syncRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           role: 'OWNER' | 'SALESMAN' | 'STOREMAN';
           permissions: UserAuthContext['permissions'];
           active: boolean;
+          version: number;
         }>(
-          'SELECT id, shop_id, role, permissions, active FROM app_user WHERE id = $1 AND shop_id = $2',
+          'SELECT id, shop_id, role, permissions, active, version FROM app_user WHERE id = $1 AND shop_id = $2',
           [tokenUser.id, tokenUser.shopId],
         );
       });
@@ -1035,7 +1036,17 @@ export const syncRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           }
         }
 
-        return { changes, nextCursor, hasMore };
+        return {
+          changes,
+          nextCursor,
+          hasMore,
+          me: {
+            role: dbUser.role,
+            permissions: dbUser.permissions ?? {},
+            active: dbUser.active,
+            version: Number(dbUser.version ?? 1),
+          },
+        };
       });
 
       return reply.code(200).send(payload);

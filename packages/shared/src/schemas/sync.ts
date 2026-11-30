@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { OP_TYPES } from '../constants/ops.js';
 import { SYNC_STATUS, REJECT_REASON, LIMITS } from '../constants/protocol.js';
+import { PermissionFlagsSchema } from '../permissions.js';
 import {
   ProductCreatePayloadSchema,
   ProductPatchPayloadSchema,
@@ -280,11 +281,23 @@ export const PullChangeSchema = z
 
 export type PullChange = z.infer<typeof PullChangeSchema>;
 
+export const MeSchema = z
+  .object({
+    role: z.enum(['OWNER', 'SALESMAN', 'STOREMAN']),
+    permissions: PermissionFlagsSchema,
+    active: z.boolean(),
+    version: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type Me = z.infer<typeof MeSchema>;
+
 export const PullResponseSchema = z
   .object({
     changes: z.array(PullChangeSchema),
     nextCursor: z.number().int().nonnegative(),
     hasMore: z.boolean(),
+    me: MeSchema.optional(),
   })
   .strict();
 
