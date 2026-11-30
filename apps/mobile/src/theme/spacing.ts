@@ -78,11 +78,11 @@ export const shadows = {
 export const hairlines = {
   card: {
     borderWidth: 1,
-    borderColor: 'rgba(31, 27, 22, 0.08)',
+    borderColor: 'rgba(15, 23, 42, 0.08)',
   },
   button: {
     borderWidth: 1,
-    borderColor: 'rgba(31, 27, 22, 0.1)',
+    borderColor: 'rgba(15, 23, 42, 0.10)',
   },
   buttonPrimary: {
     borderWidth: 0,

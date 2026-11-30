@@ -17,6 +17,7 @@ import { useProducts } from '../hooks/useProducts';
 import { ProductCard } from '../components/products/ProductCard';
 import { ProductFormModal } from '../components/products/ProductFormModal';
 import { StockSheetModal } from '../components/products/StockSheetModal';
+import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 interface ProductCatalogScreenProps {
@@ -110,6 +111,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
       <View style={styles.headerBar}>
         {onBack ? (
           <TouchableOpacity onPress={onBack} style={styles.backButton} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Ionicons name="arrow-back" size={18} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
         ) : null}
@@ -122,7 +124,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
       {/* Search Input Bar */}
       <View style={styles.searchSection}>
         <View style={styles.searchInputContainer}>
-          <Text style={styles.searchLensLabel}>Search:</Text>
+          <Ionicons name="search" size={18} color={theme.colors.text.muted} style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search by name or barcode..."
@@ -246,7 +248,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
         onPress={handleOpenCreate}
         activeOpacity={0.88}
       >
-        <Text style={styles.fabIcon}>+</Text>
+        <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 4 }} />
         <Text style={styles.fabText}>Add Product</Text>
       </TouchableOpacity>
 
@@ -288,6 +290,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginRight: 12,
     paddingVertical: 6,
     paddingHorizontal: 8,

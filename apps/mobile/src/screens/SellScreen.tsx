@@ -24,6 +24,7 @@ import { WeightModal } from '../components/pos/WeightModal';
 import { CheckoutModal } from '../components/pos/CheckoutModal';
 import { MyBillsModal } from '../components/pos/MyBillsModal';
 import { TactilePressable } from '../components/common/TactilePressable';
+import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 import type { CheckoutResult } from '../db/repositories/interfaces/sale.interface';
 
@@ -282,6 +283,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             accessibilityLabel="Go back"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
+            <Ionicons name="arrow-back" size={18} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
         ) : null}
@@ -298,6 +300,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             accessibilityLabel="View my bills"
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
+            <Ionicons name="receipt-outline" size={14} color={theme.colors.text.secondary} style={{ marginRight: 4 }} />
             <Text style={styles.myBillsBtnText}>My Bills</Text>
           </TouchableOpacity>
 
@@ -308,6 +311,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
               accessibilityLabel="Clear cart"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
+              <Ionicons name="trash-outline" size={13} color="#DC2626" style={{ marginRight: 3 }} />
               <Text style={styles.clearBtnText}>Clear</Text>
             </TouchableOpacity>
           ) : null}
@@ -341,6 +345,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
       {/* Search Input Bar */}
       <View style={styles.searchSection}>
         <View style={styles.searchInputContainer}>
+          <Ionicons name="search" size={18} color={theme.colors.text.muted} style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search items or scan barcode..."
@@ -557,6 +562,8 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.surface.border,
   },
   backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginRight: 12,
     paddingVertical: 8,
     paddingHorizontal: 12,
@@ -582,9 +589,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: theme.colors.text.secondary,
   },
-  clearBtn: {
+  myBillsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
+    borderRadius: theme.radii.md,
+    backgroundColor: theme.colors.surface.input,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+  },
+  myBillsBtnText: {
+    color: theme.colors.text.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  clearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     borderRadius: theme.radii.md,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
@@ -592,19 +616,6 @@ const styles = StyleSheet.create({
   },
   clearBtnText: {
     color: '#B91C1C',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  myBillsBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: theme.radii.md,
-    backgroundColor: '#F0FDF4',
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-  },
-  myBillsBtnText: {
-    color: '#15803D',
     fontSize: 12,
     fontWeight: '600',
   },

@@ -21,17 +21,17 @@ describe('FE-01: Mobile App Bootstrap & Design System Tests', () => {
   // 1. Theme Tokens & Design System Integrity
   describe('Theme Tokens & Screen Design Specifications', () => {
     it('should declare correct primary brand and accent colors', () => {
-      // Bazaar Saffron & Forest Palette
-      assert.equal(colors.brand.primary, '#14532D');
-      assert.equal(colors.brand.primaryDark, '#0F3D21');
+      // Midnight Slate & Royal Cobalt Palette
+      assert.equal(colors.brand.primary, '#0F172A');
+      assert.equal(colors.brand.primaryDark, '#020617');
       assert.equal(colors.brand.amber, '#D97706');
       assert.equal(colors.brand.amberDark, '#B45309');
 
-      // Forest Green Dock & Saffron-Cream Active Pill
-      assert.equal(colors.brand.accent, '#14532D');
-      assert.equal(colors.brand.accentLight, '#E9F5EE');
-      assert.equal(colors.dock.background, '#14532D');
-      assert.equal(colors.dock.activePill, '#FEF3C7');
+      // Midnight Dock & Royal Blue Active Pill
+      assert.equal(colors.brand.accent, '#2563EB');
+      assert.equal(colors.brand.accentLight, '#DBEAFE');
+      assert.equal(colors.dock.background, '#0F172A');
+      assert.equal(colors.dock.activePill, '#2563EB');
     });
 
     it('should define DM Sans typography scale', () => {

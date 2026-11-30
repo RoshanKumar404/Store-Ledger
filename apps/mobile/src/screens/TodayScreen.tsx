@@ -24,6 +24,7 @@ import { useSessionStore } from '../store/session.store';
 import { useCan } from '../hooks/useCan';
 import { SalesMonthlyGraph } from '../components/analytics/SalesMonthlyGraph';
 import { JellyButton, TactilePressable } from '../components/common/TactilePressable';
+import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 interface TodayScreenProps {
@@ -136,6 +137,7 @@ export function TodayScreen({
               onPress={() => setShowReviewInbox(true)}
               activeOpacity={0.75}
             >
+              <Ionicons name="mail-outline" size={13} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
               <Text style={styles.headerActionPillText}>Inbox</Text>
             </TouchableOpacity>
           ) : null}
@@ -145,6 +147,7 @@ export function TodayScreen({
             onPress={() => setShowCashClose(true)}
             activeOpacity={0.75}
           >
+            <Ionicons name="lock-closed-outline" size={13} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
             <Text style={styles.headerActionPillText}>Day Close</Text>
           </TouchableOpacity>
 
@@ -233,6 +236,7 @@ export function TodayScreen({
               <JellyButton
                 label="New sale · नया बिल"
                 variant="primary"
+                icon={<Ionicons name="cart" size={18} color="#FFFFFF" />}
                 onPress={onOpenSell}
                 accessibilityLabel="Create new sale"
               />
@@ -421,7 +425,7 @@ const styles = StyleSheet.create({
   avatarText: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0284C7',
+    color: theme.colors.brand.accent,
   },
   shopTitle: {
     fontSize: 16,
@@ -439,17 +443,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: theme.radii.pill,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: theme.colors.surface.card,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: theme.colors.surface.border,
   },
   headerActionPillText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#15803D',
+    color: theme.colors.text.primary,
   },
   syncStatusBadge: {
     flexDirection: 'row',

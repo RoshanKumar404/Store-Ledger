@@ -9,10 +9,10 @@ export interface DockTabItem {
 }
 
 export const DOCK_TABS: DockTabItem[] = [
-  { id: 'ADD', label: 'Add', icon: 'plus-box' },
+  { id: 'ADD', label: 'Add', icon: 'add-circle' },
   { id: 'SALES', label: 'Sales', icon: 'cart' },
   { id: 'STOCK', label: 'Stock', icon: 'cube' },
-  { id: 'REPORT', label: 'Report', icon: 'chart-bar' },
+  { id: 'REPORT', label: 'Report', icon: 'stats-chart' },
 ];
 
 export interface FloatingDockStyleDescriptor {

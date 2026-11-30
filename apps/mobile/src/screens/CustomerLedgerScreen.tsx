@@ -15,6 +15,7 @@ import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { LedgerService, type LedgerEntryWithRunningBalance } from '../services/ledger.service';
 import { RecordPaymentModal } from '../components/ledger/RecordPaymentModal';
+import { Ionicons } from '@expo/vector-icons';
 import type { CustomerWithBalance } from '../db/repositories/interfaces/customer.interface';
 
 interface CustomerLedgerScreenProps {
@@ -174,6 +175,7 @@ export function CustomerLedgerScreen({
           style={styles.backButton}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
+          <Ionicons name="arrow-back" size={18} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
           <Text style={styles.backButtonText}>Back</Text>
         </TouchableOpacity>
 
@@ -191,7 +193,8 @@ export function CustomerLedgerScreen({
           onPress={() => setPaymentModalVisible(true)}
           activeOpacity={0.85}
         >
-          <Text style={styles.recordPaymentBtnSmallText}>+ Payment</Text>
+          <Ionicons name="wallet-outline" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+          <Text style={styles.recordPaymentBtnSmallText}>Payment</Text>
         </TouchableOpacity>
       </View>
 
@@ -277,6 +280,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginRight: 10,
     paddingVertical: 6,
     paddingHorizontal: 8,
@@ -302,16 +307,17 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   recordPaymentBtnSmall: {
-    backgroundColor: theme.colors.brand.primaryLight,
-    ...theme.hairlines.button,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.brand.primary,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: theme.radii.md,
   },
   recordPaymentBtnSmallText: {
     fontSize: 12,
-    fontWeight: '500',
-    color: theme.colors.brand.primaryDark,
+    fontWeight: '600',
+    color: theme.colors.text.inverse,
   },
   balanceCard: {
     margin: 16,

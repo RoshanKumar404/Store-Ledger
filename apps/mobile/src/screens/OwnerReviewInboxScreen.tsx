@@ -15,6 +15,7 @@ import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { useSessionStore } from '../store/session.store';
 import { runSyncCycle } from '../services/sync.service';
+import { Ionicons } from '@expo/vector-icons';
 
 interface OwnerReviewInboxScreenProps {
   onBack: () => void;
@@ -210,6 +211,7 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+          <Ionicons name="arrow-back" size={18} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
           <Text style={styles.backBtnText}>Back</Text>
         </TouchableOpacity>
         <View style={styles.headerTitleGroup}>
@@ -356,6 +358,8 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.border.subtle,
   },
   backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     backgroundColor: theme.colors.surface.input,

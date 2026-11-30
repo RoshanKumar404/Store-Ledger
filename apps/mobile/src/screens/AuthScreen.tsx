@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   SafeAreaView,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { theme } from '../theme/tokens';
@@ -157,10 +158,12 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
         >
           {/* Header Banner */}
           <View style={styles.header}>
-            <View style={styles.brandIconContainer}>
-              <Text style={styles.brandIconText}>₹</Text>
-            </View>
-            <Text style={styles.appTitle}>Kirana Ledger</Text>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.brandIconImage}
+              resizeMode="contain"
+            />
+            <Text style={styles.appTitle}>Store Ledger</Text>
             <Text style={styles.appSubtitle}>किराना लेजर · Fast & Offline-First POS</Text>
           </View>
 
@@ -414,19 +417,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 28,
   },
-  brandIconContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: theme.radii.xl,
-    backgroundColor: theme.colors.brand.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
+  brandIconImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 18,
     marginBottom: 12,
-  },
-  brandIconText: {
-    fontSize: 32,
-    color: theme.colors.text.inverse,
-    fontWeight: '600',
   },
   appTitle: {
     fontSize: 24,

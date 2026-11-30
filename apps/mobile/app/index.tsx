@@ -163,7 +163,7 @@ export default function DashboardScreen() {
                 ? (isActive ? 'cart' : 'cart-outline')
                 : tab.id === 'STOCK'
                   ? (isActive ? 'cube' : 'cube-outline')
-                  : (isActive ? 'bar-chart' : 'bar-chart-outline');
+                  : (isActive ? 'stats-chart' : 'stats-chart-outline');
 
           return (
             <TactilePressable

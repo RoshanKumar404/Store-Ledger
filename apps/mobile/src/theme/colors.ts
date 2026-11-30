@@ -1,84 +1,84 @@
 /**
- * Kirana Ledger Theme: Bazaar Saffron & Forest (Theme B)
- * Warm ivory canvas (#FAF7F2), crisp white cards (#FFFFFF),
- * deep forest green (#14532D) primary, and saffron (#D97706) secondary.
+ * Kirana Ledger Theme: Midnight Sapphire & Vivid Emerald
+ * Clean slate-50 canvas (#F8FAFC), crisp pure white cards (#FFFFFF),
+ * commanding midnight slate (#0F172A) brand primary, and vibrant cobalt & emerald accents.
  */
 
 export const colors = {
-  // Brand & Accent Colors (Bazaar Saffron & Forest)
+  // Brand & Accent Colors (Midnight Slate & Royal Cobalt)
   brand: {
-    primary: '#14532D', // Deep Forest Green
-    primaryDark: '#0F3D21', // Darker forest for high-contrast text
-    primaryLight: '#E9F5EE', // Soft sage tint
-    accent: '#14532D',
-    accentLight: '#E9F5EE',
-    accentDark: '#0F3D21',
-    amber: '#D97706', // Saffron / Marigold
-    amberDark: '#B45309', // WCAG AA saffron text on white/cream
-    amberLight: '#FEF3C7', // Warm saffron-cream tint
+    primary: '#0F172A', // Midnight Slate Ink
+    primaryDark: '#020617', // Deep Obsidian
+    primaryLight: '#EFF6FF', // Soft Ice Blue tint
+    accent: '#2563EB', // Royal Cobalt Blue
+    accentLight: '#DBEAFE', // Light Cobalt tint
+    accentDark: '#1D4ED8', // Deep Royal Blue
+    amber: '#D97706', // Warm Amber / Saffron
+    amberDark: '#B45309', // High contrast amber text
+    amberLight: '#FEF3C7', // Soft warm amber tint
   },
 
   // Financial & Operational Semantics (WCAG AA on #FFFFFF)
   financial: {
-    sales: '#14532D',
-    profit: '#15803D',
-    expense: '#B91C1C',
-    debt: '#B45309',
-    creditGiven: '#B45309',
-    paymentReceived: '#14532D',
+    sales: '#059669', // Vivid Emerald Green
+    profit: '#059669',
+    expense: '#E11D48', // Rose Crimson
+    debt: '#D97706', // Amber Gold
+    creditGiven: '#D97706',
+    paymentReceived: '#059669',
   },
 
   // Status Dots & Indicators
   status: {
-    synced: '#16A34A',
-    syncing: '#D97706',
-    offline: '#D97706',
-    attention: '#D97706',
-    error: '#DC2626',
-    inStock: '#16A34A',
-    lowStock: '#D97706',
-    outOfStock: '#DC2626',
+    synced: '#10B981',
+    syncing: '#2563EB',
+    offline: '#F59E0B',
+    attention: '#F59E0B',
+    error: '#EF4444',
+    inStock: '#10B981',
+    lowStock: '#F59E0B',
+    outOfStock: '#EF4444',
   },
 
-  // Surfaces & Backgrounds (Warm Ivory + White Cards)
+  // Surfaces & Backgrounds (Crisp Slate Canvas + Pure White Cards)
   surface: {
-    background: '#FAF7F2', // Warm ivory canvas
-    backgroundBottom: '#FAF7F2',
+    background: '#F8FAFC', // Slate 50 canvas
+    backgroundBottom: '#F8FAFC',
     card: '#FFFFFF',
     cardWarm: '#FFFFFF',
     cardElevated: '#FFFFFF',
-    input: '#F3EDE3', // Warm sand input/raised surface
-    border: 'rgba(28, 25, 23, 0.10)',
-    borderLight: 'rgba(28, 25, 23, 0.06)',
-    divider: 'rgba(28, 25, 23, 0.10)',
-    overlay: 'rgba(28, 25, 23, 0.45)',
-    tabTrack: '#F3EDE3',
+    input: '#F1F5F9', // Slate 100 raised surface
+    border: 'rgba(15, 23, 42, 0.08)',
+    borderLight: 'rgba(15, 23, 42, 0.05)',
+    divider: 'rgba(15, 23, 42, 0.08)',
+    overlay: 'rgba(15, 23, 42, 0.50)',
+    tabTrack: '#F1F5F9',
     tabPill: '#FFFFFF',
   },
 
   // Border shortcut
   border: {
-    subtle: 'rgba(28, 25, 23, 0.08)',
-    default: 'rgba(28, 25, 23, 0.12)',
+    subtle: 'rgba(15, 23, 42, 0.06)',
+    default: 'rgba(15, 23, 42, 0.10)',
   },
 
-  // Bottom Navigation Bar (Forest Green Dock + Saffron-Cream Active Pill)
+  // Bottom Navigation Bar (Midnight Slate Dock + Royal Blue Active Pill)
   dock: {
-    background: '#14532D',
-    backgroundGradientEnd: '#14532D',
-    activePill: '#FEF3C7',
-    activeText: '#14532D',
-    inactiveText: '#E7E5E4',
+    background: '#0F172A',
+    backgroundGradientEnd: '#0F172A',
+    activePill: '#2563EB',
+    activeText: '#FFFFFF',
+    inactiveText: '#94A3B8',
   },
 
-  // Text & Typography Contrast (Warm Stone Ink, WCAG AA+)
+  // Text & Typography Contrast (WCAG AA+)
   text: {
-    primary: '#1C1917',
-    secondary: '#57534E',
-    muted: '#78716C',
+    primary: '#0F172A',
+    secondary: '#475569',
+    muted: '#94A3B8',
     inverse: '#FFFFFF',
-    brand: '#14532D',
-    accent: '#B45309',
+    brand: '#0F172A',
+    accent: '#2563EB',
   },
 } as const;
 
