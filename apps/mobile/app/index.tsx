@@ -1,380 +1,209 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  ScrollView,
-  TouchableOpacity,
   SafeAreaView,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 import { theme } from '../src/theme/tokens';
 import { useSessionStore } from '../src/store/session.store';
+import { useCan } from '../src/hooks/useCan';
 import { checkServerHealth } from '../src/api/health.api';
-import { formatMetricAmount } from '../src/components/MetricCard';
+import { restoreSession } from '../src/auth/session-manager';
+import { runSyncCycle } from '../src/services/sync.service';
+import { AuthScreen } from '../src/screens/AuthScreen';
 import { DOCK_TABS, DockTab } from '../src/components/FloatingBottomDock';
-import { getDatabase, AppDatabase } from '../src/db';
-import type { SaleRow } from '../src/db/repositories/interfaces/sale.interface';
+import { getDatabase } from '../src/db';
+import { ProductCatalogScreen } from '../src/screens/ProductCatalogScreen';
+import { CustomerListScreen } from '../src/screens/CustomerListScreen';
+import { SellScreen } from '../src/screens/SellScreen';
+import { TodayScreen } from '../src/screens/TodayScreen';
+import { SettingsModal } from '../src/components/settings/SettingsModal';
+import { AddTransactionModal } from '../src/components/transactions/AddTransactionModal';
+import { TactilePressable } from '../src/components/common/TactilePressable';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function DashboardScreen() {
-  const [selectedPeriod] = useState('October 2026');
-  const [trendTab, setTrendTab] = useState<'sales' | 'profit'>('sales');
   const [activeDockTab, setActiveDockTab] = useState<DockTab>('REPORT');
-  const [serverStatus, setServerStatus] = useState<string>('Checking...');
-  const [sqliteStatus, setSqliteStatus] = useState<string>('Initializing WAL...');
-  const [productCount, setProductCount] = useState<number>(0);
-  const [customerCount, setCustomerCount] = useState<number>(0);
-  const [salesTotalPaise, setSalesTotalPaise] = useState<number>(0);
-  const [recentSales, setRecentSales] = useState<SaleRow[]>([]);
-  const [isSeeding, setIsSeeding] = useState<boolean>(false);
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
+  const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
+  const [showAddTransactionModal, setShowAddTransactionModal] = useState<boolean>(false);
 
-  const shop = useSessionStore((state) => state.shop);
-  const syncStatus = useSessionStore((state) => state.syncStatus);
+  const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
+  const user = useSessionStore((state) => state.user);
   const setSyncStatus = useSessionStore((state) => state.setSyncStatus);
   const setOnlineStatus = useSessionStore((state) => state.setOnlineStatus);
 
-  const loadDatabaseData = useCallback(async (db: AppDatabase) => {
-    try {
-      const [pCount, cCount, sales] = await Promise.all([
-        db.products.count(),
-        db.customers.count(),
-        db.sales.findRecent(10),
-      ]);
-      const total = sales.reduce((acc, s) => acc + s.total_paise, 0);
-      setProductCount(pCount);
-      setCustomerCount(cCount);
-      setRecentSales(sales);
-      setSalesTotalPaise(total);
-      const version = await db.migrator.getCurrentVersion();
-      setSqliteStatus(`v${version} (10 Tables Ready)`);
-    } catch (err: any) {
-      setSqliteStatus(`Error: ${err?.message || 'Load failed'}`);
-    }
-  }, []);
+  const canSell = useCan('sell');
+  const canViewReports = useCan('view_reports');
+  const canViewStock = useCan('stock_view');
+  const canAddExpense = useCan('expense_add');
+  const canProposeStock = useCan('stock_propose');
 
   useEffect(() => {
-    // 1. Run server health check (§FE-01)
+    if (!canViewReports) {
+      if (canSell) {
+        setActiveDockTab((prev) => (prev === 'REPORT' ? 'SALES' : prev));
+      } else if (canViewStock) {
+        setActiveDockTab((prev) => (prev === 'REPORT' || prev === 'SALES' ? 'STOCK' : prev));
+      }
+    }
+  }, [canViewReports, canSell, canViewStock]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    runSyncCycle().catch(() => {});
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        runSyncCycle().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    // 1. Restore persistent session from Keystore (§FE-03)
+    restoreSession().finally(() => {
+      if (isMounted) {
+        setIsRestoringSession(false);
+      }
+    });
+
+    // 2. Run server health check (§FE-01)
     checkServerHealth().then((res) => {
       if (res.ok) {
-        setServerStatus(`Online · ${res.latencyMs}ms`);
         setOnlineStatus(true);
         setSyncStatus('ALL_SAVED');
       } else {
-        setServerStatus('Offline (Local mode)');
         setOnlineStatus(false);
         setSyncStatus('OFFLINE');
       }
     });
 
-    // 2. Initialize local SQLite WAL engine (§FE-02)
-    let isMounted = true;
-    getDatabase()
-      .then((db) => {
-        if (isMounted) {
-          loadDatabaseData(db);
-        }
-      })
-      .catch((err: any) => {
-        if (isMounted) {
-          setSqliteStatus(`SQLite Error: ${err?.message || 'Failed'}`);
-        }
-      });
+    // 3. Initialize local SQLite WAL engine (§FE-02)
+    getDatabase().catch(() => {});
 
     return () => {
       isMounted = false;
     };
-  }, [setOnlineStatus, setSyncStatus, loadDatabaseData]);
+  }, [setOnlineStatus, setSyncStatus]);
 
-  const handleSeedAndRecordSale = async () => {
-    if (isSeeding) return;
-    setIsSeeding(true);
-    try {
-      const db = await getDatabase();
-      const sampleProductId = 'prod-sample-butter';
+  if (isRestoringSession) {
+    return (
+      <SafeAreaView
+        style={[
+          styles.container,
+          { justifyContent: 'center', alignItems: 'center', backgroundColor: theme.colors.surface.background },
+        ]}
+      >
+        <ActivityIndicator size="large" color={theme.colors.brand.primary} />
+        <Text style={{ marginTop: 16, fontSize: 15, color: theme.colors.text.secondary }}>
+          Loading Kirana Ledger...
+        </Text>
+      </SafeAreaView>
+    );
+  }
 
-      // Ensure product exists
-      await db.products.upsert({
-        id: sampleProductId,
-        name: 'Amul Butter 500g',
-        unit: 'pc',
-        price_paise: 27500, // ₹275.00
-        low_stock_milli: 5000,
-      });
-
-      // Add restock movement
-      await db.stock.recordMovement({
-        product_id: sampleProductId,
-        created_by: 'owner',
-        delta_milli: 5000,
-        reason: 'PURCHASE',
-      });
-
-      // Execute atomic checkout (sale + item + stock deduction + outbox)
-      await db.sales.executeCheckout({
-        createdBy: 'owner',
-        payment: 'CASH',
-        items: [
-          {
-            productId: sampleProductId,
-            qtyMilli: 1000,
-            unitPricePaise: 27500,
-          },
-        ],
-      });
-
-      await loadDatabaseData(db);
-    } catch (err: any) {
-      setSqliteStatus(`Tx error: ${err?.message || 'Failed'}`);
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
-  const shopName = shop?.name || 'Kirana Store';
+  if (!isAuthenticated) {
+    return <AuthScreen />;
+  }
 
   return (
     <View style={styles.container}>
-      {/* Top Ocean Wave Header */}
-      <View style={styles.header}>
-        <SafeAreaView style={styles.headerContent}>
-          <TouchableOpacity style={styles.avatarButton}>
-            <Text style={styles.avatarText}>👤</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.headerTitle}>{shopName}</Text>
-
-          <TouchableOpacity
-            style={styles.cloudButton}
-            onPress={() => {
-              checkServerHealth().then((res) => {
-                setSyncStatus(res.ok ? 'ALL_SAVED' : 'OFFLINE');
-              });
-            }}
-          >
-            <Text style={styles.cloudIcon}>
-              {syncStatus === 'ALL_SAVED' ? '☁️' : syncStatus === 'SYNCING' ? '🔄' : '☁️⚠️'}
-            </Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-
-        {/* Status Indicators Banner */}
-        <View style={styles.connectivityBanner}>
-          <Text style={styles.connectivityText}>
-            ● {serverStatus} | 💾 SQLite: {sqliteStatus}
-          </Text>
-        </View>
-      </View>
-
-      <ScrollView
-        style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Period Selector Card */}
-        <View style={styles.periodRow}>
-          <View style={styles.periodCard}>
-            <TouchableOpacity style={styles.arrowButton}>
-              <Text style={styles.arrowText}>‹</Text>
-            </TouchableOpacity>
-
-            <View style={styles.periodCenter}>
-              <Text style={styles.periodLabel}>PERIOD</Text>
-              <Text style={styles.periodValue}>{selectedPeriod}</Text>
-            </View>
-
-            <TouchableOpacity style={styles.arrowButton}>
-              <Text style={styles.arrowText}>›</Text>
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity style={styles.exportButton}>
-            <Text style={styles.exportIcon}>⬆</Text>
-            <Text style={styles.exportText}>Export</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* SQLite Action Banner */}
-        <View style={styles.promoBanner}>
-          <View style={styles.promoLeft}>
-            <Text style={styles.promoIcon}>⚡</Text>
-            <View>
-              <Text style={styles.promoTitle}>SQLite WAL Database</Text>
-              <Text style={styles.promoSubtitle}>Local atomic checkout & outbox</Text>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={[styles.promoAction, isSeeding && { opacity: 0.6 }]}
-            onPress={handleSeedAndRecordSale}
-            disabled={isSeeding}
-          >
-            {isSeeding ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={styles.promoActionText}>+ Test Sale (+₹275)</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* 2x2 Metric Cards Grid */}
-        <View style={styles.metricGrid}>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Sales</Text>
-            <Text style={[styles.metricValue, { color: theme.colors.financial.sales }]}>
-              {formatMetricAmount(salesTotalPaise / 100)}
-            </Text>
-            <Text style={styles.metricSubtitle}>{recentSales.length} local sales</Text>
-          </View>
-
-          <View style={styles.metricCard}>
-            <View style={styles.metricLabelRow}>
-              <Text style={styles.metricLabel}>Net Profit</Text>
-              <Text style={styles.infoIcon}>ⓘ</Text>
-            </View>
-            <Text style={[styles.metricValue, { color: theme.colors.financial.profit }]}>
-              {formatMetricAmount((salesTotalPaise * 0.25) / 100)}
-            </Text>
-            <Text style={styles.metricSubtitle}>~25% margin</Text>
-          </View>
-
-          <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Products</Text>
-            <Text style={[styles.metricValue, { color: theme.colors.brand.accent }]}>
-              {productCount}
-            </Text>
-            <Text style={styles.metricSubtitle}>In SQLite DB</Text>
-          </View>
-
-          <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Customers</Text>
-            <Text style={styles.metricValue}>{customerCount}</Text>
-            <Text style={styles.metricSubtitle}>In SQLite DB</Text>
-          </View>
-        </View>
-
-        {/* Trends Section */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Trends</Text>
-          <TouchableOpacity>
-            <Text style={styles.sectionLink}>View in detail ›</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.trendsCard}>
-          <View style={styles.trendsHeader}>
-            <Text style={styles.trendsTitle}>Daily sales</Text>
-            <View style={styles.segmentedControl}>
-              <TouchableOpacity
-                style={[styles.segmentPill, trendTab === 'sales' && styles.segmentPillActive]}
-                onPress={() => setTrendTab('sales')}
-              >
-                <Text
-                  style={[styles.segmentText, trendTab === 'sales' && styles.segmentTextActive]}
-                >
-                  Sales
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.segmentPill, trendTab === 'profit' && styles.segmentPillActive]}
-                onPress={() => setTrendTab('profit')}
-              >
-                <Text
-                  style={[styles.segmentText, trendTab === 'profit' && styles.segmentTextActive]}
-                >
-                  Profit
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.dateSliderRow}>
-            <Text style={styles.sliderArrow}>‹</Text>
-            <Text style={styles.dateSliderText}>Oct 16 – 31, 2026</Text>
-            <Text style={styles.sliderArrow}>›</Text>
-          </View>
-
-          <View style={styles.chartPlaceholder}>
-            <View style={styles.chartBaseline} />
-            <View style={styles.chartDates}>
-              {['16', '18', '20', '22', '24', '26', '28', '30'].map((d) => (
-                <Text key={d} style={styles.chartDateText}>
-                  {d}
-                </Text>
-              ))}
-            </View>
-          </View>
-        </View>
-
-        {/* Sales History Section */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Local Sales ({recentSales.length})</Text>
-          <TouchableOpacity onPress={handleSeedAndRecordSale} disabled={isSeeding}>
-            <Text style={styles.sectionLink}>+ Add</Text>
-          </TouchableOpacity>
-        </View>
-
-        {recentSales.length === 0 ? (
-          <View style={styles.emptyStateCard}>
-            <Text style={styles.emptyStateIcon}>📊</Text>
-            <Text style={styles.emptyStateTitle}>No sales in SQLite yet</Text>
-            <Text style={styles.emptyStateSubtitle}>
-              Tap "+ Test Sale" above to execute a real local SQLite checkout transaction!
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.salesList}>
-            {recentSales.map((sale) => (
-              <View key={sale.id} style={styles.saleItemCard}>
-                <View style={styles.saleItemLeft}>
-                  <Text style={styles.saleItemIcon}>🛒</Text>
-                  <View>
-                    <Text style={styles.saleItemTitle}>Sale #{sale.id.slice(0, 8)}</Text>
-                    <Text style={styles.saleItemSubtitle}>
-                      {sale.payment} ·{' '}
-                      {new Date(sale.sold_at).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.saleItemRight}>
-                  <Text style={styles.saleItemAmount}>
-                    {formatMetricAmount(sale.total_paise / 100)}
-                  </Text>
-                  <Text style={styles.saleItemStatus}>✓ SQLite</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </ScrollView>
+      {activeDockTab === 'STOCK' ? (
+        <ProductCatalogScreen onBack={() => setActiveDockTab('REPORT')} />
+      ) : activeDockTab === 'CUSTOMERS' ? (
+        <CustomerListScreen onBack={() => setActiveDockTab('REPORT')} />
+      ) : activeDockTab === 'SALES' ? (
+        <SellScreen
+          onBack={() => setActiveDockTab('REPORT')}
+          onProceedToCheckout={async (cartItems) => {
+            const db = await getDatabase();
+            // Execute POS cash checkout for current cart
+            await db.sales.executeCheckout({
+              createdBy: user?.id || 'owner',
+              payment: 'CASH',
+              items: cartItems.map((item) => ({
+                productId: item.productId,
+                qtyMilli: item.qtyMilli,
+                unitPricePaise: item.unitPricePaise,
+              })),
+            });
+            setActiveDockTab('REPORT');
+          }}
+        />
+      ) : (
+        <TodayScreen
+          onOpenSell={() => setActiveDockTab('SALES')}
+          onOpenCatalog={() => setActiveDockTab('STOCK')}
+          onOpenCustomers={() => setActiveDockTab('CUSTOMERS')}
+          onOpenAccount={() => setShowAccountModal(true)}
+        />
+      )}
 
       {/* Floating Cyan/Teal Bottom Dock Navigation */}
       <View style={styles.floatingDock}>
-        {DOCK_TABS.map((tab) => {
+        {DOCK_TABS.filter((tab) => {
+          if (tab.id === 'REPORT') return canViewReports;
+          if (tab.id === 'SALES') return canSell;
+          if (tab.id === 'STOCK') return canViewStock;
+          if (tab.id === 'ADD') return canSell || canAddExpense || canProposeStock;
+          return true;
+        }).map((tab) => {
           const isActive = activeDockTab === tab.id;
+          const iconName =
+            tab.id === 'ADD'
+              ? 'add-circle'
+              : tab.id === 'SALES'
+                ? (isActive ? 'cart' : 'cart-outline')
+                : tab.id === 'STOCK'
+                  ? (isActive ? 'cube' : 'cube-outline')
+                  : (isActive ? 'bar-chart' : 'bar-chart-outline');
+
           return (
-            <TouchableOpacity
+            <TactilePressable
               key={tab.id}
+              deformMode="button"
+              accessibilityLabel={`${tab.label} tab`}
+              accessibilityState={{ selected: isActive }}
               style={[styles.dockTab, isActive && styles.dockTabActive]}
-              onPress={() => setActiveDockTab(tab.id)}
+              onPress={() => {
+                if (tab.id === 'ADD') {
+                  setShowAddTransactionModal(true);
+                } else {
+                  setActiveDockTab(tab.id);
+                }
+              }}
             >
-              <Text style={[styles.dockIcon, isActive && styles.dockIconActive]}>
-                {tab.id === 'ADD'
-                  ? '➕'
-                  : tab.id === 'SALES'
-                    ? '🛒'
-                    : tab.id === 'STOCK'
-                      ? '📦'
-                      : '📊'}
-              </Text>
+              <Ionicons
+                name={iconName as any}
+                size={tab.id === 'ADD' ? 24 : 20}
+                color={isActive ? theme.colors.dock.activeText : theme.colors.dock.inactiveText}
+              />
               <Text style={[styles.dockLabel, isActive && styles.dockLabelActive]}>
                 {tab.label}
               </Text>
-            </TouchableOpacity>
+            </TactilePressable>
           );
         })}
       </View>
+
+      {/* 2-Tab Add Transaction Modal (Expense & Stock Purchase) */}
+      <AddTransactionModal
+        visible={showAddTransactionModal}
+        onClose={() => setShowAddTransactionModal(false)}
+      />
+
+      {/* Settings & Account Modal (§FE-11) */}
+      <SettingsModal
+        visible={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+      />
     </View>
   );
 }
@@ -406,7 +235,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: {
-    fontSize: 20,
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   headerTitle: {
     fontSize: theme.typography.fontSize.title,
@@ -415,15 +246,55 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   cloudButton: {
-    width: 40,
-    height: 40,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: theme.radii.pill,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cloudIcon: {
-    fontSize: 18,
+  cloudBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cloudDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginRight: 5,
+  },
+  cloudBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  walBadge: {
+    backgroundColor: theme.colors.brand.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.radii.sm,
+    marginRight: 10,
+  },
+  walBadgeText: {
+    color: theme.colors.brand.primary,
+    fontWeight: '800',
+    fontSize: 11,
+    letterSpacing: 0.5,
+  },
+  saleBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.radii.sm,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  saleBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: theme.colors.text.secondary,
   },
   connectivityBanner: {
     marginTop: theme.spacing.xs,
@@ -738,19 +609,20 @@ const styles = StyleSheet.create({
     right: theme.spacing.lg,
     height: theme.spacing.dockHeight,
     backgroundColor: theme.colors.dock.background,
-    borderRadius: theme.radii.pill,
+    borderRadius: theme.radii.xl,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     paddingHorizontal: theme.spacing.sm,
+    ...theme.hairlines.card,
     ...theme.shadows.dock,
   },
   dockTab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    borderRadius: theme.radii.pill,
+    paddingVertical: 8,
+    borderRadius: theme.radii.md,
   },
   dockTabActive: {
     backgroundColor: theme.colors.dock.activePill,
@@ -770,5 +642,86 @@ const styles = StyleSheet.create({
   dockLabelActive: {
     fontWeight: theme.typography.fontWeight.bold,
     color: theme.colors.dock.activeText,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  modalCloseText: {
+    fontSize: 18,
+    color: theme.colors.text.muted,
+    fontWeight: '600',
+  },
+  modalContent: {
+    alignItems: 'center',
+  },
+  modalShopName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: theme.colors.brand.primary,
+    marginBottom: 4,
+  },
+  modalEmail: {
+    fontSize: 14,
+    color: theme.colors.text.secondary,
+    marginBottom: 8,
+  },
+  roleBadge: {
+    backgroundColor: theme.colors.brand.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  roleBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.brand.primaryDark,
+  },
+  modalDivider: {
+    height: 1,
+    backgroundColor: theme.colors.surface.border,
+    width: '100%',
+    marginBottom: 16,
+  },
+  logoutButton: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#F87171',
+    borderRadius: 10,
+    paddingVertical: 12,
+    width: '100%',
+    alignItems: 'center',
+  },
+  logoutButtonText: {
+    color: '#B91C1C',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

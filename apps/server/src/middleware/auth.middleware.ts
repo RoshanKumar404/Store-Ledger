@@ -1,11 +1,12 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { UserRole } from '@kirana/shared';
 import { verifyAccessToken } from '../security/jwt.service.js';
 import { UnauthorizedError } from '../errors/app-error.js';
 
 export interface AuthenticatedUser {
   id: string;
   shopId: string;
-  role: 'OWNER' | 'EMPLOYEE';
+  role: UserRole;
 }
 
 declare module 'fastify' {

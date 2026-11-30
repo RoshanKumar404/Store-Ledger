@@ -6,6 +6,9 @@ import { getLoggerConfig, generateRequestId } from './utils/logger.js';
 import { setupRateLimiting } from './middleware/rate-limit.js';
 import { healthRoutes } from './routes/health.route.js';
 import { authRoutes } from './routes/auth.route.js';
+import { privacyRoutes } from './routes/privacy.route.js';
+import { syncRoutes } from './routes/sync.route.js';
+import { staffRoutes } from './routes/staff.route.js';
 
 export interface BuildAppOptions extends FastifyServerOptions {
   envConfig?: EnvConfig;
@@ -39,7 +42,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         baseUri: ["'self'"],
         fontSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -54,6 +57,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   // 4. Register Core Routes
   app.register(healthRoutes);
   app.register(authRoutes);
+  app.register(privacyRoutes);
+  app.register(syncRoutes);
+  app.register(staffRoutes);
 
   return app;
 }

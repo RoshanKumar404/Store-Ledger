@@ -1,7 +1,7 @@
 /**
  * Kirana Ledger Theme: Typography System
- * Features clean DM Sans styling, high legibility for low-end Android screens,
- * and bold, unambiguous Indian Rupee amount displays.
+ * DM Sans scale with weights 400 and 500 (600 for rare emphasis).
+ * Hierarchy comes from size and color, not heavy bolding.
  */
 
 export const typography = {
@@ -13,13 +13,13 @@ export const typography = {
   },
 
   fontSize: {
-    hero: 32, // Large metric card numbers (e.g. ₹2,525)
+    hero: 32, // Large KPI numbers
     title: 22, // Screen titles, section headers
-    subtitle: 17, // Card titles, modal headers
+    subtitle: 16, // Card titles, modal headers
     body: 15, // Standard input text, list rows
     callout: 14, // Secondary details, button text
     caption: 12, // Subtitles, timestamps, unit labels
-    overline: 10, // Uppercase categories, badges
+    overline: 11, // Small labels
   },
 
   fontWeight: {
@@ -30,13 +30,13 @@ export const typography = {
   },
 
   lineHeight: {
-    hero: 40,
+    hero: 36,
     title: 28,
-    subtitle: 24,
+    subtitle: 22,
     body: 22,
     callout: 20,
     caption: 16,
-    overline: 14,
+    overline: 16,
   },
 } as const;
 

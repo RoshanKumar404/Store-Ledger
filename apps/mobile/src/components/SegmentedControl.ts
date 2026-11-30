@@ -21,20 +21,19 @@ export function getSegmentedControlStyles(): SegmentedControlStyleDescriptor {
     track: {
       flexDirection: 'row',
       backgroundColor: theme.colors.surface.tabTrack,
-      borderRadius: theme.radii.pill,
-      padding: theme.spacing.xxs,
-      borderWidth: 1,
-      borderColor: theme.colors.surface.border,
+      borderRadius: theme.radii.md,
+      padding: theme.spacing.xs,
+      ...theme.hairlines.card,
     },
     pill: (isActive: boolean) => ({
       flex: 1,
       paddingVertical: theme.spacing.sm,
       paddingHorizontal: theme.spacing.md,
-      borderRadius: theme.radii.pill,
+      borderRadius: theme.radii.sm,
       backgroundColor: isActive ? theme.colors.surface.tabPill : 'transparent',
       alignItems: 'center',
       justifyContent: 'center',
-      ...(isActive ? theme.shadows.card : theme.shadows.none),
+      ...(isActive ? { ...theme.shadows.card, ...theme.hairlines.card } : theme.shadows.none),
     }),
     label: (isActive: boolean) => ({
       fontFamily: isActive

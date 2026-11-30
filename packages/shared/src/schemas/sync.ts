@@ -12,6 +12,18 @@ import {
   AddStockPayloadSchema,
   StockCountPayloadSchema,
   RecordPaymentPayloadSchema,
+  StockRequestCreatePayloadSchema,
+  StockRequestDecidePayloadSchema,
+  ExpenseCreatePayloadSchema,
+  ExpenseReviewPayloadSchema,
+  SupplierCreatePayloadSchema,
+  SupplierPatchPayloadSchema,
+  SupplierDeletePayloadSchema,
+  PurchaseCreatePayloadSchema,
+  SupplierPaymentPayloadSchema,
+  SaleReviewPayloadSchema,
+  StockReviewPayloadSchema,
+  CashClosePayloadSchema,
 } from './ops.js';
 
 export const PushOpSchema = z.discriminatedUnion('type', [
@@ -85,6 +97,90 @@ export const PushOpSchema = z.discriminatedUnion('type', [
       payload: RecordPaymentPayloadSchema,
     })
     .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.STOCK_REQUEST_CREATE),
+      payload: StockRequestCreatePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.STOCK_REQUEST_DECIDE),
+      payload: StockRequestDecidePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.EXPENSE_CREATE),
+      payload: ExpenseCreatePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.EXPENSE_REVIEW),
+      payload: ExpenseReviewPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SUPPLIER_CREATE),
+      payload: SupplierCreatePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SUPPLIER_PATCH),
+      payload: SupplierPatchPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SUPPLIER_DELETE),
+      payload: SupplierDeletePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.PURCHASE_CREATE),
+      payload: PurchaseCreatePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SUPPLIER_PAYMENT),
+      payload: SupplierPaymentPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SALE_REVIEW),
+      payload: SaleReviewPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.STOCK_REVIEW),
+      payload: StockReviewPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.CASH_CLOSE),
+      payload: CashClosePayloadSchema,
+    })
+    .strict(),
 ]);
 
 export type PushOp = z.infer<typeof PushOpSchema>;
@@ -115,6 +211,9 @@ export const OpResultSchema = z
         REJECT_REASON.OP_ID_REUSE,
         REJECT_REASON.CONSTRAINT,
         REJECT_REASON.FORBIDDEN,
+        REJECT_REASON.INVALID_TRANSITION,
+        REJECT_REASON.NOT_FOUND_IN_SHOP,
+        REJECT_REASON.ACCOUNT_DISABLED,
       ])
       .optional(),
     conflicts: z.array(z.string()).optional(),
@@ -145,17 +244,36 @@ export const PullQuerySchema = z
 
 export type PullQuery = z.infer<typeof PullQuerySchema>;
 
+export const PULL_ENTITIES = [
+  'product',
+  'stock_level',
+  'stock_movement',
+  'movement_review',
+  'customer',
+  'customer_balance',
+  'ledger_entry',
+  'sale',
+  'sale_item',
+  'sale_review',
+  'sale_flag',
+  'sale_item_cost',
+  'product_cost',
+  'supplier',
+  'purchase',
+  'purchase_item',
+  'supplier_payment',
+  'expense',
+  'expense_review',
+  'cash_close',
+  'audit_log',
+  'stock_request',
+] as const;
+
+export type PullEntity = (typeof PULL_ENTITIES)[number];
+
 export const PullChangeSchema = z
   .object({
-    entity: z.enum([
-      'product',
-      'customer',
-      'sale',
-      'sale_item',
-      'stock_movement',
-      'ledger_entry',
-      'movement_review',
-    ]),
+    entity: z.enum(PULL_ENTITIES),
     row: z.record(z.any()),
   })
   .strict();

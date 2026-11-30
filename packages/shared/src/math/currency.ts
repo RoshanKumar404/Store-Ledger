@@ -68,3 +68,29 @@ export function formatMilliToUnits(milli: number): string {
   const frac = (absMilli % 1000).toString().padStart(3, '0');
   return `${isNegative ? '-' : ''}${whole}.${frac}`;
 }
+
+/**
+ * Calculates updated moving-average product cost (§3.3, §BE-29).
+ * Formula:
+ * new_avg = round_half_up((stock_before * old_avg + qty_in * unit_cost) / (stock_before + qty_in))
+ * if stock_before <= 0: new_avg = unit_cost
+ */
+export function calculateMovingAverageCost(
+  stockBeforeMilli: number,
+  oldAvgCostPaise: number,
+  qtyInMilli: number,
+  unitCostPaise: number,
+): number {
+  if (stockBeforeMilli <= 0) {
+    return unitCostPaise;
+  }
+  const totalStock = stockBeforeMilli + qtyInMilli;
+  if (totalStock <= 0) {
+    return unitCostPaise;
+  }
+  const numerator =
+    BigInt(stockBeforeMilli) * BigInt(oldAvgCostPaise) + BigInt(qtyInMilli) * BigInt(unitCostPaise);
+  const denominator = BigInt(totalStock);
+  const rounded = (numerator + denominator / 2n) / denominator;
+  return Number(rounded);
+}

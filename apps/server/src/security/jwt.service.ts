@@ -1,11 +1,12 @@
 import jwt from 'jsonwebtoken';
+import type { UserRole } from '@kirana/shared';
 import { UnauthorizedError } from '../errors/app-error.js';
 import { validateEnv } from '../config/env.js';
 
 export interface AccessTokenClaims {
   sub: string; // user id
   shop_id: string; // shop id
-  role: 'OWNER' | 'EMPLOYEE';
+  role: UserRole;
 }
 
 export interface AccessTokenPayload extends AccessTokenClaims {
@@ -19,7 +20,7 @@ export const ACCESS_TOKEN_EXPIRY_SECONDS = 15 * 60; // 15 minutes (§8.4)
  * Signs a 15-minute JWT with pinned HS256 algorithm (§BE-04, §8.4)
  */
 export function signAccessToken(
-  claims: { userId: string; shopId: string; role: 'OWNER' | 'EMPLOYEE' },
+  claims: { userId: string; shopId: string; role: UserRole },
   customSecret?: string,
 ): string {
   const env = validateEnv();
@@ -70,7 +71,7 @@ export function verifyAccessToken(token: string, customSecret?: string): AccessT
     return {
       sub: payload.sub,
       shop_id: payload.shop_id,
-      role: payload.role as 'OWNER' | 'EMPLOYEE',
+      role: payload.role as UserRole,
       iat: payload.iat || 0,
       exp: payload.exp || 0,
     };

@@ -1,4 +1,5 @@
 import type { ISqliteDriver } from '../drivers/driver.interface';
+import type { UserRole } from '@kirana/shared';
 
 /**
  * Migration Interface
@@ -9,5 +10,5 @@ import type { ISqliteDriver } from '../drivers/driver.interface';
 export interface IMigration {
   version: number;
   name: string;
-  up(driver: ISqliteDriver): Promise<void>;
+  up(driver: ISqliteDriver, role?: UserRole): Promise<void>;
 }

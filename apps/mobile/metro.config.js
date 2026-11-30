@@ -17,4 +17,22 @@ config.resolver.nodeModulesPaths = [
   path.resolve(monorepoRoot, 'node_modules/.pnpm/node_modules'),
 ];
 
+// 4. Resolve hoisted expo-router/entry when Expo's virtual entry requests ./node_modules/expo-router/entry
+const expoRouterEntry = require.resolve('expo-router/entry');
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === './node_modules/expo-router/entry') {
+    return {
+      filePath: expoRouterEntry,
+      type: 'sourceFile',
+    };
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
+
+// Ensure serverRoot stays inside apps/mobile so relative paths (like index.js and ./app) resolve correctly
+config.server = {
+  ...config.server,
+  unstable_serverRoot: projectRoot,
+};
+
 module.exports = config;

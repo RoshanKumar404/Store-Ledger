@@ -3,6 +3,7 @@ import type {
   ILedgerRepository,
   LedgerEntryInput,
   LedgerEntryRow,
+  LedgerSummaryRow,
 } from './interfaces/ledger.interface';
 import { generateUuid } from '../utils/id-generator';
 
@@ -60,4 +61,26 @@ export class LedgerRepository implements ILedgerRepository {
       [customerId, limit],
     );
   }
+
+  async getLedgerSummaryBetween(startMs: number, endMs: number): Promise<LedgerSummaryRow> {
+    const row = await this.driver.getFirstAsync<{
+      credit_given_paise: number;
+      payments_received_paise: number;
+    }>(
+      `
+      SELECT
+        COALESCE(SUM(CASE WHEN reason = 'CREDIT_SALE' THEN delta_paise ELSE 0 END), 0) AS credit_given_paise,
+        COALESCE(SUM(CASE WHEN reason = 'PAYMENT' THEN -delta_paise ELSE 0 END), 0) AS payments_received_paise
+      FROM ledger_entry
+      WHERE at >= ? AND at <= ?;
+      `,
+      [startMs, endMs],
+    );
+
+    return {
+      credit_given_paise: row?.credit_given_paise ?? 0,
+      payments_received_paise: row?.payments_received_paise ?? 0,
+    };
+  }
 }
+

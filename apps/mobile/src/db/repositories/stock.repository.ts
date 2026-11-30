@@ -15,6 +15,45 @@ export class StockRepository implements IStockRepository {
   constructor(private driver: ISqliteDriver) {}
 
   async getCurrentStockMilli(productId: string): Promise<number> {
+    // 1. Check if stock_level projection exists (used on staff profiles §6.3)
+    const stockLevel = await this.driver
+      .getFirstAsync<{ stock_milli: number }>(
+        `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
+        [productId],
+      )
+      .catch(() => null);
+
+    if (stockLevel !== null && stockLevel !== undefined) {
+      let totalMilli = stockLevel.stock_milli;
+
+      // Add deltas from pending local outbox ops (§6.3)
+      const pendingOps = await this.driver
+        .getAllAsync<{ payload: string; type: string }>(
+          `SELECT type, payload FROM outbox WHERE state = 'PENDING';`,
+        )
+        .catch(() => []);
+
+      for (const op of pendingOps) {
+        try {
+          const parsed = JSON.parse(op.payload);
+          if (op.type === 'CREATE_SALE' && Array.isArray(parsed.movements)) {
+            for (const m of parsed.movements) {
+              if (m.product_id === productId) {
+                totalMilli += Number(m.delta_milli || 0);
+              }
+            }
+          } else if (op.type === 'ADD_STOCK' && parsed.product_id === productId) {
+            totalMilli += Number(parsed.delta_milli || 0);
+          }
+        } catch {
+          // Ignore parse errors
+        }
+      }
+
+      return totalMilli;
+    }
+
+    // 2. Default owner calculation from immutable movement stream
     const row = await this.driver.getFirstAsync<{ stock_milli: number }>(
       `
       SELECT COALESCE(SUM(m.delta_milli), 0) AS stock_milli

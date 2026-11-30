@@ -1,76 +1,84 @@
 /**
- * Kirana Ledger Theme: Colors & Semantic Tokens
- * Harmonizes the core Kirana Green & Amber specification with the
- * vibrant Teal / Ocean Blue aesthetic and floating pill dock navigation.
+ * Kirana Ledger Theme: Bazaar Saffron & Forest (Theme B)
+ * Warm ivory canvas (#FAF7F2), crisp white cards (#FFFFFF),
+ * deep forest green (#14532D) primary, and saffron (#D97706) secondary.
  */
 
 export const colors = {
-  // Brand & Accent Colors (Kirana Spec + Ocean Wave)
+  // Brand & Accent Colors (Bazaar Saffron & Forest)
   brand: {
-    primary: '#1F7A4D', // Kirana Signature Green (Ledger & Trust)
-    primaryDark: '#14532D',
-    primaryLight: '#E8F5E9',
-    accent: '#00838F', // Ocean Teal (Header waves, badges, dock highlight)
-    accentLight: '#E0F7FA', // Aqua tint for active dock pills and highlights
-    accentDark: '#006064',
-    amber: '#E8A317', // Spec Amber (Low stock, Udhaar alerts)
-    amberDark: '#7A4B00',
-    amberLight: '#FEF3C7',
+    primary: '#14532D', // Deep Forest Green
+    primaryDark: '#0F3D21', // Darker forest for high-contrast text
+    primaryLight: '#E9F5EE', // Soft sage tint
+    accent: '#14532D',
+    accentLight: '#E9F5EE',
+    accentDark: '#0F3D21',
+    amber: '#D97706', // Saffron / Marigold
+    amberDark: '#B45309', // WCAG AA saffron text on white/cream
+    amberLight: '#FEF3C7', // Warm saffron-cream tint
   },
 
-  // Financial & Operational Semantics
+  // Financial & Operational Semantics (WCAG AA on #FFFFFF)
   financial: {
-    sales: '#1F7A4D', // Green for incoming sales
-    profit: '#16A34A', // Green for positive margin
-    expense: '#DC2626', // Red for expenses
-    debt: '#B45309', // Amber-Brown for Udhaar balance
-    creditGiven: '#D97706',
-    paymentReceived: '#1F7A4D',
+    sales: '#14532D',
+    profit: '#15803D',
+    expense: '#B91C1C',
+    debt: '#B45309',
+    creditGiven: '#B45309',
+    paymentReceived: '#14532D',
   },
 
-  // Status & Sync State Badges
+  // Status Dots & Indicators
   status: {
-    synced: '#1F7A4D',
-    syncing: '#0284C7',
-    offline: '#64748B',
-    attention: '#E8A317',
+    synced: '#16A34A',
+    syncing: '#D97706',
+    offline: '#D97706',
+    attention: '#D97706',
     error: '#DC2626',
     inStock: '#16A34A',
-    lowStock: '#E8A317',
+    lowStock: '#D97706',
     outOfStock: '#DC2626',
   },
 
-  // Surfaces & Backgrounds
+  // Surfaces & Backgrounds (Warm Ivory + White Cards)
   surface: {
-    background: '#F1F5F9', // Crisp Slate-100 canvas
-    card: '#FFFFFF', // Pure white card surfaces
+    background: '#FAF7F2', // Warm ivory canvas
+    backgroundBottom: '#FAF7F2',
+    card: '#FFFFFF',
+    cardWarm: '#FFFFFF',
     cardElevated: '#FFFFFF',
-    input: '#F8FAFC', // Slate-50 input backgrounds
-    border: '#E2E8F0', // Slate-200 subtle card borders
-    borderLight: '#F1F5F9',
-    divider: '#E2E8F0',
-    overlay: 'rgba(15, 23, 42, 0.4)',
-    tabTrack: '#F1F5F9', // Segmented control track background
-    tabPill: '#FFFFFF', // Segmented control active pill
+    input: '#F3EDE3', // Warm sand input/raised surface
+    border: 'rgba(28, 25, 23, 0.10)',
+    borderLight: 'rgba(28, 25, 23, 0.06)',
+    divider: 'rgba(28, 25, 23, 0.10)',
+    overlay: 'rgba(28, 25, 23, 0.45)',
+    tabTrack: '#F3EDE3',
+    tabPill: '#FFFFFF',
   },
 
-  // Floating Navigation Dock (Cyan/Teal Pill Dock)
+  // Border shortcut
+  border: {
+    subtle: 'rgba(28, 25, 23, 0.08)',
+    default: 'rgba(28, 25, 23, 0.12)',
+  },
+
+  // Bottom Navigation Bar (Forest Green Dock + Saffron-Cream Active Pill)
   dock: {
-    background: '#00838F', // Deep Teal floating bar background
-    backgroundGradientEnd: '#0097A7',
-    activePill: '#E0F7FA', // Soft aqua glowing pill for selected tab
-    activeText: '#006064',
-    inactiveText: '#B2EBF2',
+    background: '#14532D',
+    backgroundGradientEnd: '#14532D',
+    activePill: '#FEF3C7',
+    activeText: '#14532D',
+    inactiveText: '#E7E5E4',
   },
 
-  // Text & Typography Contrast
+  // Text & Typography Contrast (Warm Stone Ink, WCAG AA+)
   text: {
-    primary: '#0F172A', // Slate-900 high contrast
-    secondary: '#475569', // Slate-600 readable subtext
-    muted: '#94A3B8', // Slate-400 footnotes, placeholders
+    primary: '#1C1917',
+    secondary: '#57534E',
+    muted: '#78716C',
     inverse: '#FFFFFF',
-    brand: '#1F7A4D',
-    accent: '#00838F',
+    brand: '#14532D',
+    accent: '#B45309',
   },
 } as const;
 

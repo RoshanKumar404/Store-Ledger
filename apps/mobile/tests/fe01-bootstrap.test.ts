@@ -21,17 +21,17 @@ describe('FE-01: Mobile App Bootstrap & Design System Tests', () => {
   // 1. Theme Tokens & Design System Integrity
   describe('Theme Tokens & Screen Design Specifications', () => {
     it('should declare correct primary brand and accent colors', () => {
-      // Core Kirana Spec Colors
-      assert.equal(colors.brand.primary, '#1F7A4D');
-      assert.equal(colors.brand.primaryDark, '#14532D');
-      assert.equal(colors.brand.amber, '#E8A317');
-      assert.equal(colors.brand.amberDark, '#7A4B00');
+      // Bazaar Saffron & Forest Palette
+      assert.equal(colors.brand.primary, '#14532D');
+      assert.equal(colors.brand.primaryDark, '#0F3D21');
+      assert.equal(colors.brand.amber, '#D97706');
+      assert.equal(colors.brand.amberDark, '#B45309');
 
-      // Screenshot UI Inspired Ocean Teal & Dock Accent Colors
-      assert.equal(colors.brand.accent, '#00838F');
-      assert.equal(colors.brand.accentLight, '#E0F7FA');
-      assert.equal(colors.dock.background, '#00838F');
-      assert.equal(colors.dock.activePill, '#E0F7FA');
+      // Forest Green Dock & Saffron-Cream Active Pill
+      assert.equal(colors.brand.accent, '#14532D');
+      assert.equal(colors.brand.accentLight, '#E9F5EE');
+      assert.equal(colors.dock.background, '#14532D');
+      assert.equal(colors.dock.activePill, '#FEF3C7');
     });
 
     it('should define DM Sans typography scale', () => {
@@ -55,7 +55,7 @@ describe('FE-01: Mobile App Bootstrap & Design System Tests', () => {
   describe('Component Style Models (Inspired by Screenshots)', () => {
     it('should generate header styles with wave accent background and profile button', () => {
       const headerStyles = getHeaderStyles();
-      assert.equal(headerStyles.container.backgroundColor, '#00838F');
+      assert.equal(headerStyles.container.backgroundColor, colors.surface.cardWarm);
       assert.equal(headerStyles.profileButton.width, 40);
 
       const savedIcon = getCloudIconProps('ALL_SAVED');
@@ -98,7 +98,7 @@ describe('FE-01: Mobile App Bootstrap & Design System Tests', () => {
 
     it('should generate status chips with in-stock and out-of-stock color variants', () => {
       const inStock = getStatusChipStyles(false, 'inStock');
-      assert.equal(inStock.container.borderColor, colors.status.inStock);
+      assert.equal(inStock.container.borderColor, colors.surface.border);
 
       const outOfStock = getStatusChipStyles(true, 'outOfStock');
       assert.equal(outOfStock.container.backgroundColor, colors.status.outOfStock);

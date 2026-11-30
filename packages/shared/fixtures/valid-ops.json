@@ -190,5 +190,149 @@
       "at": 1729155300000,
       "ref_id": "UPI_TXN_998877"
     }
+  },
+  {
+    "description": "Valid EXPENSE_CREATE for staff tea and snacks",
+    "opId": "018fa1b2-c000-7000-8000-000000000012",
+    "type": "EXPENSE_CREATE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000601",
+      "category": "TEA_SNACKS",
+      "amount_paise": 5000,
+      "paid_from": "TILL",
+      "note": "Tea for morning shift",
+      "spent_at": 1729155400000
+    }
+  },
+  {
+    "description": "Valid EXPENSE_REVIEW approving expense",
+    "opId": "018fa1b2-c000-7000-8000-000000000013",
+    "type": "EXPENSE_REVIEW",
+    "payload": {
+      "expense_id": "018fa1b2-c000-7000-8000-000000000601",
+      "decision": "APPROVED",
+      "note": "Approved by owner",
+      "reviewed_at": 1729155500000
+    }
+  },
+  {
+    "description": "Valid SUPPLIER_CREATE with name and phone",
+    "opId": "018fa1b2-c000-7000-8000-000000000014",
+    "type": "SUPPLIER_CREATE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000701",
+      "name": "Metro Cash & Carry",
+      "phone": "+919988776655"
+    }
+  },
+  {
+    "description": "Valid SUPPLIER_PATCH updating name",
+    "opId": "018fa1b2-c000-7000-8000-000000000015",
+    "type": "SUPPLIER_PATCH",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000701",
+      "baseSeq": 1,
+      "deviceId": "dev_mobile_cashier_1",
+      "fields": {
+        "name": "Metro Wholesalers Ltd"
+      }
+    }
+  },
+  {
+    "description": "Valid SUPPLIER_DELETE",
+    "opId": "018fa1b2-c000-7000-8000-000000000016",
+    "type": "SUPPLIER_DELETE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000701"
+    }
+  },
+  {
+    "description": "Valid PURCHASE_CREATE",
+    "opId": "018fa1b2-c000-7000-8000-000000000017",
+    "type": "PURCHASE_CREATE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000801",
+      "supplier_id": "018fa1b2-c000-7000-8000-000000000701",
+      "total_paise": 50000,
+      "bought_at": 1729155600000,
+      "items": [
+        {
+          "id": "018fa1b2-c000-7000-8000-000000000811",
+          "product_id": "018fa1b2-c000-7000-8000-000000000101",
+          "qty_milli": 20000,
+          "unit_cost_paise": 2500
+        }
+      ]
+    }
+  },
+  {
+    "description": "Valid SUPPLIER_PAYMENT",
+    "opId": "018fa1b2-c000-7000-8000-000000000018",
+    "type": "SUPPLIER_PAYMENT",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000901",
+      "supplier_id": "018fa1b2-c000-7000-8000-000000000701",
+      "amount_paise": 50000,
+      "method": "UPI",
+      "paid_at": 1729155700000
+    }
+  },
+  {
+    "description": "Valid SALE_REVIEW verifying sale",
+    "opId": "018fa1b2-c000-7000-8000-000000000019",
+    "type": "SALE_REVIEW",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000a01",
+      "sale_id": "018fa1b2-c000-7000-8000-000000000301",
+      "decision": "VERIFIED",
+      "note": "Checked and verified",
+      "reviewed_at": 1729155800000
+    }
+  },
+  {
+    "description": "Valid STOCK_REVIEW approving proposed movement",
+    "opId": "018fa1b2-c000-7000-8000-000000000020",
+    "type": "STOCK_REVIEW",
+    "payload": {
+      "movement_id": "018fa1b2-c000-7000-8000-000000000401",
+      "decision": "APPROVED",
+      "note": "Physical count matched",
+      "reviewed_at": 1729155900000
+    }
+  },
+  {
+    "description": "Valid CASH_CLOSE for day end",
+    "opId": "018fa1b2-c000-7000-8000-000000000021",
+    "type": "CASH_CLOSE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000b01",
+      "business_date": "2026-10-17",
+      "counted_paise": 150000,
+      "note": "Register cash reconciled",
+      "closed_at": 1729156000000
+    }
+  },
+  {
+    "description": "Valid STOCK_REQUEST_CREATE",
+    "opId": "018fa1b2-c000-7000-8000-000000000022",
+    "type": "STOCK_REQUEST_CREATE",
+    "payload": {
+      "id": "018fa1b2-c000-7000-8000-000000000c01",
+      "product_id": "018fa1b2-c000-7000-8000-000000000101",
+      "delta_milli": 10000,
+      "reason": "PURCHASE",
+      "note": "Urgent stock",
+      "requested_at": 1729156100000
+    }
+  },
+  {
+    "description": "Valid STOCK_REQUEST_DECIDE",
+    "opId": "018fa1b2-c000-7000-8000-000000000023",
+    "type": "STOCK_REQUEST_DECIDE",
+    "payload": {
+      "request_id": "018fa1b2-c000-7000-8000-000000000c01",
+      "decision": "APPROVED",
+      "reviewed_at": 1729156200000
+    }
   }
 ]

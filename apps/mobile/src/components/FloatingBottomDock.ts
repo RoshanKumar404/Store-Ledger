@@ -1,6 +1,6 @@
 import { theme } from '../theme/tokens';
 
-export type DockTab = 'ADD' | 'SALES' | 'STOCK' | 'REPORT';
+export type DockTab = 'ADD' | 'SALES' | 'STOCK' | 'CUSTOMERS' | 'REPORT';
 
 export interface DockTabItem {
   id: DockTab;
@@ -34,11 +34,12 @@ export function getFloatingDockStyles(): FloatingDockStyleDescriptor {
       alignItems: 'center',
       justifyContent: 'space-around',
       backgroundColor: theme.colors.dock.background,
-      borderRadius: theme.radii.pill,
+      borderRadius: theme.radii.xl,
       marginHorizontal: theme.spacing.lg,
       marginBottom: theme.spacing.dockMarginBottom,
       height: theme.spacing.dockHeight,
       paddingHorizontal: theme.spacing.sm,
+      ...theme.hairlines.card,
       ...theme.shadows.dock,
     },
     tabButton: (isActive: boolean) => ({
@@ -46,9 +47,9 @@ export function getFloatingDockStyles(): FloatingDockStyleDescriptor {
       alignItems: 'center',
       justifyContent: 'center',
       paddingVertical: theme.spacing.xs,
-      borderRadius: theme.radii.pill,
+      borderRadius: theme.radii.md,
       backgroundColor: isActive ? theme.colors.dock.activePill : 'transparent',
-      marginHorizontal: theme.spacing.xxs,
+      marginHorizontal: theme.spacing.xs,
     }),
     activeIndicator: {
       backgroundColor: theme.colors.dock.activePill,

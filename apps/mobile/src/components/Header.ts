@@ -29,30 +29,33 @@ export function getHeaderStyles(): HeaderStyleDescriptor {
       paddingHorizontal: theme.spacing.lg,
       paddingTop: theme.spacing.xl,
       paddingBottom: theme.spacing.lg,
-      backgroundColor: theme.colors.brand.accent,
-      borderBottomLeftRadius: theme.radii.card,
-      borderBottomRightRadius: theme.radii.card,
+      backgroundColor: theme.colors.surface.cardWarm,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.surface.border,
     },
     profileButton: {
       width: 40,
       height: 40,
-      borderRadius: theme.radii.pill,
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      borderRadius: theme.radii.md,
+      backgroundColor: theme.colors.surface.input,
+      borderWidth: 1,
+      borderColor: theme.colors.surface.border,
       alignItems: 'center',
       justifyContent: 'center',
     },
     shopTitle: {
-      fontFamily: theme.typography.fontFamily.bold,
+      fontFamily: theme.typography.fontFamily.semiBold,
       fontSize: theme.typography.fontSize.title,
-      color: theme.colors.text.inverse,
-      fontWeight: theme.typography.fontWeight.bold,
-      letterSpacing: 0.3,
+      color: theme.colors.text.primary,
+      fontWeight: theme.typography.fontWeight.semiBold,
     },
     cloudIndicator: {
       width: 40,
       height: 40,
-      borderRadius: theme.radii.pill,
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      borderRadius: theme.radii.md,
+      backgroundColor: theme.colors.surface.input,
+      borderWidth: 1,
+      borderColor: theme.colors.surface.border,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -69,23 +72,23 @@ export function getCloudIconProps(status: SyncChipState): {
 } {
   switch (status) {
     case 'ALL_SAVED':
-      return { icon: 'cloud-done', color: theme.colors.text.inverse, label: 'All saved to cloud' };
+      return { icon: 'cloud-done', color: theme.colors.status.synced, label: 'All saved to cloud' };
     case 'SYNCING':
       return {
         icon: 'cloud-sync',
-        color: theme.colors.brand.accentLight,
-        label: 'Syncing changes...',
+        color: theme.colors.brand.primary,
+        label: 'Syncing changes',
       };
     case 'WAITING':
-      return { icon: 'cloud-upload', color: theme.colors.brand.amber, label: 'Waiting to sync' };
+      return { icon: 'cloud-upload', color: theme.colors.status.attention, label: 'Waiting to sync' };
     case 'NEEDS_ATTENTION':
       return {
         icon: 'cloud-alert',
-        color: theme.colors.brand.amber,
-        label: 'Conflict / Attention needed',
+        color: theme.colors.status.error,
+        label: 'Conflict or attention needed',
       };
     case 'OFFLINE':
     default:
-      return { icon: 'cloud-off', color: 'rgba(255, 255, 255, 0.6)', label: 'Operating offline' };
+      return { icon: 'cloud-off', color: theme.colors.text.muted, label: 'Operating offline' };
   }
 }

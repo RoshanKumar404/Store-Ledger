@@ -1,6 +1,6 @@
 import { colors } from './colors';
 import { typography } from './typography';
-import { spacing, radii, shadows } from './spacing';
+import { spacing, radii, shadows, hairlines } from './spacing';
 
 export const theme = {
   colors,
@@ -8,6 +8,7 @@ export const theme = {
   spacing,
   radii,
   shadows,
+  hairlines,
 } as const;
 
 export type Theme = typeof theme;

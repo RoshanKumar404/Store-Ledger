@@ -25,12 +25,12 @@
       "allowBackup": false
     },
     "platforms": ["android", "ios"],
-    "plugins": ["expo-router", "expo-sqlite"],
+    "plugins": ["expo-router", "expo-sqlite", "expo-secure-store"],
     "experiments": {
       "typedRoutes": true
     },
     "extra": {
-      "apiUrl": "http://10.0.2.2:3000",
+      "apiUrl": "http://localhost:3000",
       "eas": {
         "projectId": "kirana-ledger-store"
       }

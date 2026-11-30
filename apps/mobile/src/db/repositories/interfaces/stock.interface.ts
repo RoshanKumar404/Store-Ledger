@@ -1,9 +1,11 @@
+import type { StockReason } from '@kirana/shared';
+
 export interface StockMovementRow {
   id: string;
   product_id: string;
   created_by: string;
   delta_milli: number;
-  reason: 'SALE' | 'PURCHASE' | 'RETURN' | 'DAMAGE' | 'COUNT' | 'AUDIT';
+  reason: StockReason;
   ref_id: string | null;
   at: number;
 }
@@ -13,7 +15,7 @@ export interface StockMovementInput {
   product_id: string;
   created_by: string;
   delta_milli: number;
-  reason: 'SALE' | 'PURCHASE' | 'RETURN' | 'DAMAGE' | 'COUNT' | 'AUDIT';
+  reason: StockReason;
   ref_id?: string | null;
   at?: number;
 }

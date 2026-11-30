@@ -7,11 +7,12 @@ export interface RefreshTokenRecord {
   user_id: string;
   family_id: string;
   token_hash: string;
+  device_id: string | null;
   used_at: Date | null;
   expires_at: Date;
 }
 
-export const REFRESH_TOKEN_VALIDITY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (§7)
+export const REFRESH_TOKEN_VALIDITY_MS = 10 * 365 * 24 * 60 * 60 * 1000; // Persistent until explicit logout (10 years)
 export const REFRESH_GRACE_WINDOW_MS = 10 * 1000; // 10 seconds grace window (§BE-05, §7)
 
 /**
@@ -35,6 +36,7 @@ export async function createRefreshToken(
   client: PoolClient,
   userId: string,
   familyId?: string,
+  deviceId?: string,
 ): Promise<{ rawToken: string; familyId: string; tokenId: string; expiresAt: Date }> {
   const rawToken = generateRawRefreshToken();
   const tokenHash = hashRefreshToken(rawToken);
@@ -43,9 +45,9 @@ export async function createRefreshToken(
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_VALIDITY_MS);
 
   await client.query(
-    `INSERT INTO refresh_token (id, user_id, family_id, token_hash, used_at, expires_at)
-     VALUES ($1, $2, $3, $4, NULL, $5)`,
-    [tokenId, userId, activeFamilyId, tokenHash, expiresAt],
+    `INSERT INTO refresh_token (id, user_id, family_id, token_hash, device_id, used_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
+    [tokenId, userId, activeFamilyId, tokenHash, deviceId ?? null, expiresAt],
   );
 
   return {
@@ -57,17 +59,18 @@ export async function createRefreshToken(
 }
 
 /**
- * Rotates a refresh token with 10-second grace window and family reuse revocation (§BE-05)
+ * Rotates a refresh token with 10-second grace window and family reuse revocation (§BE-05, §BE-24)
  */
 export async function rotateRefreshToken(
   client: PoolClient,
   rawToken: string,
+  deviceId?: string,
 ): Promise<{ rawToken: string; userId: string; familyId: string }> {
   const tokenHash = hashRefreshToken(rawToken);
 
   // 1. Locate token by hash
   const res = await client.query<RefreshTokenRecord>(
-    `SELECT id, user_id, family_id, token_hash, used_at, expires_at
+    `SELECT id, user_id, family_id, token_hash, device_id, used_at, expires_at
      FROM refresh_token
      WHERE token_hash = $1
      FOR UPDATE`,
@@ -83,6 +86,11 @@ export async function rotateRefreshToken(
     throw new UnauthorizedError('Invalid or expired refresh token');
   }
 
+  // Device binding check (§7, §BE-24):
+  if (tokenRecord.device_id && deviceId && tokenRecord.device_id !== deviceId) {
+    throw new UnauthorizedError('Device mismatch on refresh token');
+  }
+
   // 2. Check expiration
   if (new Date(tokenRecord.expires_at).getTime() < Date.now()) {
     // Purge expired token
@@ -95,8 +103,13 @@ export async function rotateRefreshToken(
     // Mark token as used
     await client.query('UPDATE refresh_token SET used_at = now() WHERE id = $1', [tokenRecord.id]);
 
-    // Issue new token in same family
-    const newToken = await createRefreshToken(client, tokenRecord.user_id, tokenRecord.family_id);
+    // Issue new token in same family with same device_id
+    const newToken = await createRefreshToken(
+      client,
+      tokenRecord.user_id,
+      tokenRecord.family_id,
+      tokenRecord.device_id ?? deviceId,
+    );
 
     return {
       rawToken: newToken.rawToken,
@@ -124,6 +137,7 @@ export async function rotateRefreshToken(
         client,
         tokenRecord.user_id,
         tokenRecord.family_id,
+        tokenRecord.device_id ?? deviceId,
       );
       return {
         rawToken: replacement.rawToken,

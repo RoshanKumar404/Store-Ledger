@@ -6,3 +6,7 @@ export * from './ledger.repository';
 export * from './outbox.repository';
 export * from './sync-state.repository';
 export * from './sale.repository';
+export * from './expense.repository';
+export * from './stock-purchase.repository';
+export * from './stock-request.repository';
+export * from './cash-close.repository';

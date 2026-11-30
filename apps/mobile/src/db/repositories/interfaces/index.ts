@@ -5,3 +5,5 @@ export * from './stock.interface';
 export * from './ledger.interface';
 export * from './outbox.interface';
 export * from './sync-state.interface';
+export * from './expense.interface';
+export * from './stock-purchase.interface';

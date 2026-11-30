@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createTestDatabase, AppDatabase, escapeLike } from '../src/db/testing';
+import { migrations } from '../src/db';
 import { CreateSalePayloadSchema } from '@kirana/shared';
 import { generateUuid } from '../src/db/utils/id-generator';
 
@@ -20,9 +21,9 @@ describe('FE-02: SQLite WAL Local Database Engine & Repositories', () => {
   });
 
   describe('1. Schema Migrations & PRAGMA user_version', () => {
-    it('should successfully run migrations from an empty database and advance version to 1', async () => {
+    it('should successfully run migrations from an empty database and advance version', async () => {
       const version = await db.migrator.getCurrentVersion();
-      assert.equal(version, 1, 'Database should be migrated to version 1');
+      assert.equal(version, migrations.length, `Database should be migrated to version ${migrations.length}`);
 
       // Verify that all core tables exist in sqlite_master
       const tables = await db.driver.getAllAsync<{ name: string }>(
@@ -41,6 +42,8 @@ describe('FE-02: SQLite WAL Local Database Engine & Repositories', () => {
         'stock_movement',
         'sync_log',
         'sync_state',
+        'expense',
+        'stock_purchase',
       ];
 
       for (const required of requiredTables) {
@@ -54,7 +57,7 @@ describe('FE-02: SQLite WAL Local Database Engine & Repositories', () => {
     it('should be idempotent when migrate is called again', async () => {
       const result = await db.migrator.migrate();
       assert.equal(result.appliedCount, 0, 'No additional migrations should apply');
-      assert.equal(result.currentVersion, 1);
+      assert.equal(result.currentVersion, migrations.length);
     });
   });
 
@@ -249,12 +252,12 @@ describe('FE-02: SQLite WAL Local Database Engine & Repositories', () => {
       let stock = await db.stock.getCurrentStockMilli(productId);
       assert.equal(stock, 35000, '50kg - 15kg = 35kg');
 
-      // Add suspicious damage movement: -20,000 milli
+      // Add suspicious adjustment movement: -20,000 milli
       const damageMovementId = await db.stock.recordMovement({
         product_id: productId,
         created_by: userId,
         delta_milli: -20000,
-        reason: 'DAMAGE',
+        reason: 'ADJUSTMENT',
       });
 
       stock = await db.stock.getCurrentStockMilli(productId);

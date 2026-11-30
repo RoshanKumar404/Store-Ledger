@@ -1,15 +1,22 @@
 import { create } from 'zustand';
+import type { UserRole, PermissionFlags } from '@kirana/shared';
 
 export interface UserSession {
   id: string;
   shopId: string;
-  email: string;
-  role: 'OWNER' | 'EMPLOYEE';
+  email?: string | null;
+  username?: string | null;
+  name?: string | null;
+  role: UserRole;
+  permissions?: PermissionFlags;
+  active?: boolean;
+  version?: number;
 }
 
 export interface ShopInfo {
   id: string;
   name: string;
+  joinCode?: string;
 }
 
 export type SyncChipState = 'ALL_SAVED' | 'WAITING' | 'SYNCING' | 'NEEDS_ATTENTION' | 'OFFLINE';
@@ -41,11 +48,13 @@ export interface SessionState {
     shop: ShopInfo;
   }) => void;
   updateTokens: (accessToken: string, refreshToken?: string) => void;
+  updateUser: (userUpdates: Partial<UserSession>) => void;
+  setShopJoinCode: (joinCode: string) => void;
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) => void;
   clearSession: () => void;
 }
 
-const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:3000';
+const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
 export const useSessionStore = create<SessionState>((set) => ({
   serverUrl: DEFAULT_SERVER_URL,
@@ -82,6 +91,16 @@ export const useSessionStore = create<SessionState>((set) => ({
     set((state) => ({
       accessToken,
       refreshToken: refreshToken ?? state.refreshToken,
+    })),
+
+  updateUser: (userUpdates: Partial<UserSession>) =>
+    set((state) => ({
+      user: state.user ? { ...state.user, ...userUpdates } : state.user,
+    })),
+
+  setShopJoinCode: (joinCode: string) =>
+    set((state) => ({
+      shop: state.shop ? { ...state.shop, joinCode } : state.shop,
     })),
 
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) =>

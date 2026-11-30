@@ -1,0 +1,157 @@
+import { AppDatabase } from '../db/database';
+import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
+import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
+
+export interface TodaySummary {
+  dateFormatted: string;
+  startOfDayMs: number;
+  endOfDayMs: number;
+  salesTotalPaise: number;
+  salesCount: number;
+  cashSalesPaise: number;
+  upiSalesPaise: number;
+  creditSalesPaise: number;
+  paymentsReceivedPaise: number;
+  lowStockProducts: ProductWithStock[];
+  lowStockCount: number;
+}
+
+/**
+ * TodayService
+ *
+ * Implements business metrics aggregation for the Today screen (§FE-10).
+ * Enforces §3 Rule 9 IST day boundaries:
+ *   start = floor((ms + 19800000) / 86400000) * 86400000 - 19800000
+ *
+ * All raw queries execute strictly inside database repositories to uphold architectural invariants.
+ */
+export class TodayService {
+  constructor(private db: AppDatabase) {}
+
+  /**
+   * Computes today's metrics for the specified timestamp (defaults to current time in IST).
+   */
+  async getTodaySummary(timestampMs: number = Date.now()): Promise<TodaySummary> {
+    const startOfDayMs = getIstDayStart(timestampMs);
+    const endOfDayMs = getIstDayEnd(timestampMs);
+
+    // Run parallel reads for maximum performance
+    const [salesSummary, ledgerSummary, lowStockProducts] = await Promise.all([
+      this.db.sales.getSalesSummaryBetween(startOfDayMs, endOfDayMs),
+      this.db.ledger.getLedgerSummaryBetween(startOfDayMs, endOfDayMs),
+      this.db.products.findAllWithStock(undefined, true),
+    ]);
+
+    // Format IST date string (e.g. "Monday, 19 October 2026")
+    const dateFormatted = new Date(startOfDayMs + 19_800_000).toLocaleDateString('en-IN', {
+      timeZone: 'UTC', // Since we manually added IST offset
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+
+    return {
+      dateFormatted,
+      startOfDayMs,
+      endOfDayMs,
+      salesTotalPaise: salesSummary.total_paise,
+      salesCount: salesSummary.sales_count,
+      cashSalesPaise: salesSummary.cash_paise,
+      upiSalesPaise: salesSummary.upi_paise,
+      creditSalesPaise: ledgerSummary.credit_given_paise || salesSummary.credit_paise,
+      paymentsReceivedPaise: ledgerSummary.payments_received_paise,
+      lowStockProducts,
+      lowStockCount: lowStockProducts.length,
+    };
+  }
+
+  /**
+   * Computes monthly daily sales analytics for charting (§FE-10).
+   * Year: full year (e.g. 2026), Month: 1-indexed (1 = Jan, 10 = Oct).
+   */
+  async getMonthlySalesAnalytics(
+    year: number = new Date().getFullYear(),
+    month: number = new Date().getMonth() + 1,
+  ): Promise<MonthlySalesAnalytics> {
+    // IST start and end of month timestamps
+    const startOfMonthMs = Date.UTC(year, month - 1, 1, 0, 0, 0) - 19_800_000;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const endOfMonthMs = Date.UTC(year, month - 1, daysInMonth, 23, 59, 59, 999) - 19_800_000;
+
+    const dataPoints = await this.db.sales.getDailySalesBetween(startOfMonthMs, endOfMonthMs);
+    const dayMap = new Map<number, { paise: number; count: number }>();
+    dataPoints.forEach((dp) => {
+      dayMap.set(dp.dayNumber, { paise: dp.total_paise, count: dp.count });
+    });
+
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    const monthName = `${monthNames[month - 1]} ${year}`;
+
+    const days: MonthDayPoint[] = [];
+    let totalSalesPaise = 0;
+    let totalBills = 0;
+    let highestPaise = 0;
+    let highestDay = 1;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const match = dayMap.get(d);
+      const paise = match?.paise ?? 0;
+      const count = match?.count ?? 0;
+      totalSalesPaise += paise;
+      totalBills += count;
+
+      if (paise > highestPaise) {
+        highestPaise = paise;
+        highestDay = d;
+      }
+
+      days.push({
+        day: d,
+        dateStr: `${d} ${(monthNames[month - 1] ?? 'Month').substring(0, 3)}`,
+        totalRupees: paise / 100,
+        totalPaise: paise,
+        billsCount: count,
+      });
+    }
+
+    const totalSalesRupees = totalSalesPaise / 100;
+    const dailyAverageRupees = daysInMonth > 0 ? totalSalesRupees / daysInMonth : 0;
+    const highestDayRupees = highestPaise / 100;
+
+    return {
+      year,
+      month,
+      monthName,
+      totalSalesRupees,
+      totalBills,
+      dailyAverageRupees,
+      highestDayRupees,
+      highestDayNumber: highestDay,
+      days,
+    };
+  }
+}
+
+export interface MonthDayPoint {
+  day: number;
+  dateStr: string;
+  totalRupees: number;
+  totalPaise: number;
+  billsCount: number;
+}
+
+export interface MonthlySalesAnalytics {
+  year: number;
+  month: number;
+  monthName: string;
+  totalSalesRupees: number;
+  totalBills: number;
+  dailyAverageRupees: number;
+  highestDayRupees: number;
+  highestDayNumber: number;
+  days: MonthDayPoint[];
+}

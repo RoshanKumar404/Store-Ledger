@@ -1,6 +1,7 @@
 import type { ISqliteDriver } from './drivers/driver.interface';
 import type { IMigration } from './migrations/migration.interface';
 import { migrations as defaultMigrations } from './migrations';
+import type { UserRole } from '@kirana/shared';
 
 export interface MigrationResult {
   previousVersion: number;
@@ -17,9 +18,15 @@ export interface MigrationResult {
 export class Migrator {
   private driver: ISqliteDriver;
   private migrationsList: IMigration[];
+  private role: UserRole;
 
-  constructor(driver: ISqliteDriver, migrationsList: IMigration[] = defaultMigrations) {
+  constructor(
+    driver: ISqliteDriver,
+    role: UserRole = 'OWNER',
+    migrationsList: IMigration[] = defaultMigrations,
+  ) {
     this.driver = driver;
+    this.role = role;
     this.migrationsList = [...migrationsList].sort((a, b) => a.version - b.version);
   }
 
@@ -41,8 +48,8 @@ export class Migrator {
 
     for (const migration of this.migrationsList) {
       if (migration.version > currentVersion) {
-        // Execute migration and update user_version
-        await migration.up(this.driver);
+        // Execute migration with role profile and update user_version
+        await migration.up(this.driver, this.role);
         await this.driver.execAsync(`PRAGMA user_version = ${migration.version};`);
         currentVersion = migration.version;
         appliedCount++;

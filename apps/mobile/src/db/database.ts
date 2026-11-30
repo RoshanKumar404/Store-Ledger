@@ -7,6 +7,12 @@ import { StockRepository } from './repositories/stock.repository';
 import { LedgerRepository } from './repositories/ledger.repository';
 import { OutboxRepository } from './repositories/outbox.repository';
 import { SyncStateRepository } from './repositories/sync-state.repository';
+import { ExpenseRepository } from './repositories/expense.repository';
+import { StockPurchaseRepository } from './repositories/stock-purchase.repository';
+import { StockRequestRepository } from './repositories/stock-request.repository';
+import { CashCloseRepository } from './repositories/cash-close.repository';
+import type { PullChange, UserRole } from '@kirana/shared';
+import { useSessionStore } from '../store/session.store';
 
 export interface DatabaseOptions {
   driver?: ISqliteDriver;
@@ -23,6 +29,7 @@ export interface DatabaseOptions {
 export class AppDatabase {
   public readonly driver: ISqliteDriver;
   public readonly migrator: Migrator;
+  public readonly role: UserRole;
 
   public readonly products: ProductRepository;
   public readonly customers: CustomerRepository;
@@ -31,12 +38,17 @@ export class AppDatabase {
   public readonly ledger: LedgerRepository;
   public readonly outbox: OutboxRepository;
   public readonly syncState: SyncStateRepository;
+  public readonly expenses: ExpenseRepository;
+  public readonly stockPurchases: StockPurchaseRepository;
+  public readonly stockRequests: StockRequestRepository;
+  public readonly cashClose: CashCloseRepository;
 
   private isInitialized: boolean = false;
 
-  constructor(driver: ISqliteDriver) {
+  constructor(driver: ISqliteDriver, role: UserRole = 'OWNER') {
     this.driver = driver;
-    this.migrator = new Migrator(driver);
+    this.role = role;
+    this.migrator = new Migrator(driver, role);
 
     // Initialize repositories with the driver
     this.products = new ProductRepository(driver);
@@ -46,6 +58,10 @@ export class AppDatabase {
     this.ledger = new LedgerRepository(driver);
     this.outbox = new OutboxRepository(driver);
     this.syncState = new SyncStateRepository(driver);
+    this.expenses = new ExpenseRepository(driver);
+    this.stockPurchases = new StockPurchaseRepository(driver);
+    this.stockRequests = new StockRequestRepository(driver);
+    this.cashClose = new CashCloseRepository(driver);
   }
 
   /**
@@ -67,6 +83,391 @@ export class AppDatabase {
   }
 
   /**
+   * Permanently clears all local database records across all tables (used on account deletion §FE-11).
+   */
+  async wipeAllData(): Promise<void> {
+    await this.driver.withExclusiveTransaction(async (tx) => {
+      const existingTables = await tx.getAllAsync<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table';`,
+      );
+      const names = new Set(existingTables.map((t) => t.name));
+      const tablesToClear = [
+        'product',
+        'customer',
+        'sale',
+        'sale_item',
+        'stock_movement',
+        'ledger_entry',
+        'movement_review',
+        'outbox',
+        'sync_state',
+        'sync_log',
+        'expense',
+        'stock_purchase',
+        'stock_request',
+        'stock_level',
+        'customer_balance',
+        'sale_review',
+        'sale_flag',
+        'product_cost',
+        'sale_item_cost',
+        'supplier',
+        'purchase',
+        'purchase_item',
+        'supplier_payment',
+        'cash_close',
+      ];
+      for (const table of tablesToClear) {
+        if (names.has(table)) {
+          await tx.execAsync(`DELETE FROM ${table};`);
+        }
+      }
+    });
+  }
+
+  /**
+   * Resets local tables and sync cursor when visibility permissions are revoked (§6.4)
+   */
+  async handleVisibilityRevocation(revocations: {
+    stockViewRevoked?: boolean;
+    priceViewRevoked?: boolean;
+    creditRevoked?: boolean;
+  }): Promise<void> {
+    await this.driver.withExclusiveTransaction(async (tx) => {
+      if (revocations.stockViewRevoked) {
+        await tx.execAsync(`
+          DELETE FROM stock_level;
+          DELETE FROM stock_movement;
+        `);
+      }
+      if (revocations.creditRevoked) {
+        await tx.execAsync(`
+          DELETE FROM customer_balance;
+          DELETE FROM ledger_entry;
+        `);
+      }
+      if (revocations.priceViewRevoked) {
+        await tx.execAsync(`
+          UPDATE product SET price_paise = 0;
+        `);
+      }
+      // Reset pull cursor so next pull repopulates fresh permitted state
+      await tx.runAsync(
+        `INSERT INTO sync_state (key, value) VALUES ('cursor', '0') ON CONFLICT(key) DO UPDATE SET value = '0';`,
+      );
+    });
+  }
+
+  /**
+   * Applies pulled server changes atomically inside SQLite.
+   */
+  async applyPulledChanges(changes: PullChange[]): Promise<void> {
+    if (changes.length === 0) return;
+
+    const toEpochMs = (val: unknown): number => {
+      if (typeof val === 'number') return val;
+      if (typeof val === 'string') {
+        const parsed = Date.parse(val);
+        return Number.isNaN(parsed) ? Date.now() : parsed;
+      }
+      return Date.now();
+    };
+
+    await this.driver.withExclusiveTransaction(async (tx) => {
+      for (const change of changes) {
+        const r = change.row;
+        switch (change.entity) {
+          case 'product':
+            await tx.runAsync(
+              `INSERT INTO product (id, name, unit, price_paise, low_stock_milli, barcode, deleted_at, updated_seq)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 unit = excluded.unit,
+                 price_paise = excluded.price_paise,
+                 low_stock_milli = excluded.low_stock_milli,
+                 barcode = excluded.barcode,
+                 deleted_at = excluded.deleted_at;`,
+              [
+                String(r.id),
+                String(r.name),
+                String(r.unit),
+                Number(r.price_paise),
+                Number(r.low_stock_milli ?? 0),
+                r.barcode ? String(r.barcode) : null,
+                r.deleted_at ? toEpochMs(r.deleted_at) : null,
+              ],
+            );
+            break;
+
+          case 'customer':
+            await tx.runAsync(
+              `INSERT INTO customer (id, name, phone, deleted_at, updated_seq)
+               VALUES (?, ?, ?, ?, 1)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 phone = excluded.phone,
+                 deleted_at = excluded.deleted_at;`,
+              [
+                String(r.id),
+                String(r.name),
+                r.phone ? String(r.phone) : null,
+                r.deleted_at ? toEpochMs(r.deleted_at) : null,
+              ],
+            );
+            break;
+
+          case 'sale':
+            await tx.runAsync(
+              `INSERT OR IGNORE INTO sale (id, customer_id, created_by, total_paise, payment, sold_at)
+               VALUES (?, ?, ?, ?, ?, ?);`,
+              [
+                String(r.id),
+                r.customer_id ? String(r.customer_id) : null,
+                String(r.created_by),
+                Number(r.total_paise),
+                String(r.payment),
+                toEpochMs(r.sold_at),
+              ],
+            );
+            break;
+
+          case 'sale_item':
+            await tx.runAsync(
+              `INSERT OR IGNORE INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
+               VALUES (?, ?, ?, ?, ?, ?);`,
+              [
+                String(r.id),
+                String(r.sale_id),
+                String(r.product_id),
+                Number(r.qty_milli),
+                Number(r.unit_price_paise),
+                Number(r.line_total_paise),
+              ],
+            );
+            break;
+
+          case 'stock_movement':
+            await tx.runAsync(
+              `INSERT OR IGNORE INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
+               VALUES (?, ?, ?, ?, ?, ?, ?);`,
+              [
+                String(r.id),
+                String(r.product_id),
+                String(r.created_by),
+                Number(r.delta_milli),
+                String(r.reason),
+                r.ref_id ? String(r.ref_id) : null,
+                toEpochMs(r.at),
+              ],
+            );
+            break;
+
+          case 'ledger_entry':
+            await tx.runAsync(
+              `INSERT OR IGNORE INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
+               VALUES (?, ?, ?, ?, ?, ?, ?);`,
+              [
+                String(r.id),
+                String(r.customer_id),
+                String(r.created_by),
+                Number(r.delta_paise),
+                String(r.reason),
+                r.ref_id ? String(r.ref_id) : null,
+                toEpochMs(r.at),
+              ],
+            );
+            break;
+
+          case 'movement_review':
+            await tx.runAsync(
+              `INSERT OR REPLACE INTO movement_review (movement_id, decision, reviewed_by, reviewed_at, note)
+               VALUES (?, ?, ?, ?, ?);`,
+              [
+                String(r.movement_id),
+                String(r.decision),
+                String(r.reviewed_by),
+                toEpochMs(r.reviewed_at),
+                r.note ? String(r.note) : null,
+              ],
+            );
+            break;
+
+          case 'stock_request':
+            await this.stockRequests.upsertFromServer({
+              id: String(r.id),
+              product_id: String(r.product_id),
+              product_name: r.product_name ? String(r.product_name) : null,
+              product_unit: r.product_unit ? String(r.product_unit) : null,
+              requested_by: String(r.requested_by),
+              requested_by_name: r.requested_by_name
+                ? String(r.requested_by_name)
+                : r.requested_by_email
+                  ? String(r.requested_by_email)
+                  : null,
+              delta_milli: Number(r.delta_milli),
+              reason: r.reason as any,
+              note: r.note ? String(r.note) : null,
+              status: r.status as any,
+              reviewed_by: r.reviewed_by ? String(r.reviewed_by) : null,
+              reviewed_at: r.reviewed_at ? toEpochMs(r.reviewed_at) : null,
+              review_note: r.review_note ? String(r.review_note) : null,
+              requested_at: toEpochMs(r.requested_at),
+            });
+            break;
+
+          case 'stock_level':
+            await tx.runAsync(
+              `INSERT INTO stock_level (product_id, stock_milli, updated_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(product_id) DO UPDATE SET
+                 stock_milli = excluded.stock_milli,
+                 updated_at = excluded.updated_at;`,
+              [String(r.product_id), Number(r.stock_milli), toEpochMs(r.updated_at ?? Date.now())],
+            );
+            break;
+
+          case 'customer_balance':
+            await tx.runAsync(
+              `INSERT INTO customer_balance (customer_id, owed_paise, updated_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(customer_id) DO UPDATE SET
+                 owed_paise = excluded.owed_paise,
+                 updated_at = excluded.updated_at;`,
+              [String(r.customer_id), Number(r.owed_paise), toEpochMs(r.updated_at ?? Date.now())],
+            );
+            break;
+
+          case 'sale_review':
+            await tx.runAsync(
+              `INSERT INTO sale_review (sale_id, decision, reviewed_by, reviewed_at, note)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(sale_id) DO UPDATE SET
+                 decision = excluded.decision,
+                 reviewed_by = excluded.reviewed_by,
+                 reviewed_at = excluded.reviewed_at,
+                 note = excluded.note;`,
+              [
+                String(r.sale_id),
+                String(r.decision),
+                String(r.reviewed_by),
+                toEpochMs(r.reviewed_at),
+                r.note ? String(r.note) : null,
+              ],
+            );
+            break;
+
+          case 'sale_flag':
+            if (this.role === 'OWNER') {
+              await tx.runAsync(
+                `INSERT OR IGNORE INTO sale_flag (id, sale_id, flag, note, created_at)
+                 VALUES (?, ?, ?, ?, ?);`,
+                [
+                  String(r.id),
+                  String(r.sale_id),
+                  String(r.flag),
+                  r.note ? String(r.note) : null,
+                  toEpochMs(r.created_at),
+                ],
+              );
+            }
+            break;
+
+          case 'expense':
+            await tx.runAsync(
+              `INSERT INTO expense (id, category, title, amount_paise, payment_mode, note, created_at, updated_at, deleted_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 category = excluded.category,
+                 title = excluded.title,
+                 amount_paise = excluded.amount_paise,
+                 payment_mode = excluded.payment_mode,
+                 note = excluded.note,
+                 updated_at = excluded.updated_at,
+                 deleted_at = excluded.deleted_at;`,
+              [
+                String(r.id),
+                String(r.category),
+                String(r.title),
+                Number(r.amount_paise),
+                String(r.payment_mode ?? 'CASH'),
+                r.note ? String(r.note) : null,
+                toEpochMs(r.created_at),
+                toEpochMs(r.updated_at ?? r.created_at),
+                r.deleted_at ? toEpochMs(r.deleted_at) : null,
+              ],
+            );
+            break;
+
+          case 'supplier':
+            if (this.role === 'OWNER') {
+              await tx.runAsync(
+                `INSERT INTO supplier (id, name, phone, address, balance_paise, created_at, deleted_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                   name = excluded.name,
+                   phone = excluded.phone,
+                   address = excluded.address,
+                   balance_paise = excluded.balance_paise,
+                   deleted_at = excluded.deleted_at;`,
+                [
+                  String(r.id),
+                  String(r.name),
+                  r.phone ? String(r.phone) : null,
+                  r.address ? String(r.address) : null,
+                  Number(r.balance_paise ?? 0),
+                  toEpochMs(r.created_at),
+                  r.deleted_at ? toEpochMs(r.deleted_at) : null,
+                ],
+              );
+            }
+            break;
+
+          case 'cash_close':
+            if (this.role === 'OWNER') {
+              await tx.runAsync(
+                `INSERT INTO cash_close (id, closed_date, created_by, counted_paise, expected_paise, diff_paise, closed_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                   counted_paise = excluded.counted_paise,
+                   expected_paise = excluded.expected_paise,
+                   diff_paise = excluded.diff_paise;`,
+                [
+                  String(r.id),
+                  String(r.closed_date),
+                  String(r.created_by),
+                  Number(r.counted_paise),
+                  r.expected_paise !== undefined && r.expected_paise !== null
+                    ? Number(r.expected_paise)
+                    : null,
+                  r.diff_paise !== undefined && r.diff_paise !== null
+                    ? Number(r.diff_paise)
+                    : null,
+                  toEpochMs(r.closed_at),
+                ],
+              );
+            } else {
+              await tx.runAsync(
+                `INSERT INTO cash_close (id, closed_date, created_by, counted_paise, closed_at)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                   counted_paise = excluded.counted_paise;`,
+                [
+                  String(r.id),
+                  String(r.closed_date),
+                  String(r.created_by),
+                  Number(r.counted_paise),
+                  toEpochMs(r.closed_at),
+                ],
+              );
+            }
+            break;
+        }
+      }
+    });
+  }
+
+  /**
    * Close the database connection
    */
   async close(): Promise<void> {
@@ -76,16 +477,41 @@ export class AppDatabase {
 }
 
 let defaultDatabaseInstance: AppDatabase | null = null;
+let currentDbName: string | null = null;
+
+export function getDatabaseNameForUser(userId?: string | null): string {
+  return userId ? `kirana_${userId}.db` : 'kirana_ledger.db';
+}
+
+export async function resetDatabaseInstance(): Promise<void> {
+  if (defaultDatabaseInstance) {
+    await defaultDatabaseInstance.close();
+    defaultDatabaseInstance = null;
+    currentDbName = null;
+  }
+}
 
 /**
  * Factory for production React Native / Expo runtime
  */
-export async function getDatabase(databaseName: string = 'kirana_ledger.db'): Promise<AppDatabase> {
-  if (!defaultDatabaseInstance) {
+export async function getDatabase(
+  databaseName?: string,
+  userRole?: UserRole,
+): Promise<AppDatabase> {
+  const session = useSessionStore.getState();
+  const targetDbName = databaseName || getDatabaseNameForUser(session.user?.id);
+  const role = userRole || session.user?.role || 'OWNER';
+
+  if (!defaultDatabaseInstance || currentDbName !== targetDbName) {
+    if (defaultDatabaseInstance) {
+      await defaultDatabaseInstance.close();
+      defaultDatabaseInstance = null;
+    }
     const { ExpoSqliteDriver } = await import('./drivers/expo-driver');
-    const driver = await ExpoSqliteDriver.create(databaseName);
-    defaultDatabaseInstance = new AppDatabase(driver);
+    const driver = await ExpoSqliteDriver.create(targetDbName);
+    defaultDatabaseInstance = new AppDatabase(driver, role);
     await defaultDatabaseInstance.init();
+    currentDbName = targetDbName;
   }
   return defaultDatabaseInstance;
 }

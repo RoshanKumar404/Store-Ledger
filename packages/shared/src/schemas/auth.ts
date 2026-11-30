@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { LIMITS } from '../constants/protocol.js';
+import { USER_ROLES } from '../constants/ops.js';
+import { PermissionFlagsSchema } from '../permissions.js';
 
 export const RegisterRequestSchema = z
   .object({
@@ -60,6 +62,18 @@ export const DeleteAccountRequestSchema = z
 
 export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
 
+export const JoinShopRequestSchema = z
+  .object({
+    joinCode: z.string().trim().min(6).max(32),
+    name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH),
+    email: z.string().trim().toLowerCase().email().max(254),
+    password: z.string().min(LIMITS.PASSWORD_MIN_LENGTH).max(LIMITS.PASSWORD_MAX_LENGTH),
+    role: z.enum(['SALESMAN', 'STOREMAN']).default('SALESMAN'),
+  })
+  .strict();
+
+export type JoinShopRequest = z.infer<typeof JoinShopRequestSchema>;
+
 export const AuthResponseSchema = z
   .object({
     accessToken: z.string(),
@@ -68,14 +82,109 @@ export const AuthResponseSchema = z
     user: z.object({
       id: z.string().uuid(),
       shopId: z.string().uuid(),
-      email: z.string().email(),
-      role: z.enum(['OWNER', 'EMPLOYEE']),
+      email: z.string().email().nullable().optional(),
+      username: z.string().nullable().optional(),
+      name: z.string().optional(),
+      role: z.enum(USER_ROLES),
+      permissions: PermissionFlagsSchema.optional(),
+      version: z.number().int().nonnegative().optional(),
     }),
     shop: z.object({
       id: z.string().uuid(),
       name: z.string(),
+      joinCode: z.string().optional(),
     }),
   })
   .strict();
 
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+export const StaffInviteRequestSchema = z
+  .object({
+    role: z.enum(['SALESMAN', 'STOREMAN']),
+    permissions: PermissionFlagsSchema.partial().optional(),
+  })
+  .strict();
+
+export type StaffInviteRequest = z.infer<typeof StaffInviteRequestSchema>;
+
+export const StaffInviteResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    code: z.string(),
+    role: z.enum(['SALESMAN', 'STOREMAN']),
+    expiresAt: z.string(),
+  })
+  .strict();
+
+export type StaffInviteResponse = z.infer<typeof StaffInviteResponseSchema>;
+
+export const StaffJoinRequestSchema = z
+  .object({
+    code: z.string().trim().min(6).max(32),
+    name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH),
+    pin: z.string().regex(/^\d{6}$/, 'PIN must be exactly 6 digits'),
+    deviceId: z.string().min(1).max(120),
+  })
+  .strict();
+
+export type StaffJoinRequest = z.infer<typeof StaffJoinRequestSchema>;
+
+export const StaffLoginRequestSchema = z
+  .object({
+    username: z.string().trim().min(1).max(120),
+    pin: z.string().regex(/^\d{6}$/, 'PIN must be exactly 6 digits'),
+    deviceId: z.string().min(1).max(120),
+  })
+  .strict();
+
+export type StaffLoginRequest = z.infer<typeof StaffLoginRequestSchema>;
+
+export const MeDocumentSchema = z
+  .object({
+    id: z.string().uuid(),
+    shopId: z.string().uuid(),
+    role: z.enum(USER_ROLES),
+    username: z.string().nullable().optional(),
+    name: z.string().nullable().optional(),
+    permissions: PermissionFlagsSchema,
+    active: z.boolean(),
+    version: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type MeDocument = z.infer<typeof MeDocumentSchema>;
+
+export const StaffMemberSchema = z
+  .object({
+    id: z.string().uuid(),
+    username: z.string().nullable().optional(),
+    email: z.string().nullable().optional(),
+    name: z.string().nullable().optional(),
+    role: z.enum(USER_ROLES),
+    permissions: PermissionFlagsSchema.optional(),
+    active: z.boolean().default(true),
+    createdAt: z.string(),
+  })
+  .strict();
+
+export type StaffMember = z.infer<typeof StaffMemberSchema>;
+
+export const StaffPatchRequestSchema = z
+  .object({
+    name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH).optional(),
+    role: z.enum(['SALESMAN', 'STOREMAN']).optional(),
+    permissions: PermissionFlagsSchema.partial().optional(),
+  })
+  .strict();
+
+export type StaffPatchRequest = z.infer<typeof StaffPatchRequestSchema>;
+
+export const StaffOverviewResponseSchema = z
+  .object({
+    joinCode: z.string(),
+    staff: z.array(StaffMemberSchema),
+  })
+  .strict();
+
+export type StaffOverviewResponse = z.infer<typeof StaffOverviewResponseSchema>;

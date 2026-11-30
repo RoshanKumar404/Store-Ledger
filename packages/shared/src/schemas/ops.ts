@@ -1,5 +1,16 @@
 import { z } from 'zod';
-import { PRODUCT_UNITS, PAYMENT_MODES, STOCK_REASONS, LEDGER_REASONS } from '../constants/ops.js';
+import {
+  PRODUCT_UNITS,
+  PAYMENT_MODES,
+  STOCK_REASONS,
+  LEDGER_REASONS,
+  STOCK_REQUEST_REASONS,
+  REVIEW_DECISIONS,
+  SALE_REVIEW_DECISIONS,
+  EXPENSE_CATEGORIES,
+  EXPENSE_PAID_FROM,
+  SUPPLIER_PAYMENT_METHODS,
+} from '../constants/ops.js';
 import { LIMITS } from '../constants/protocol.js';
 
 // ==========================================
@@ -198,3 +209,190 @@ export const RecordPaymentPayloadSchema = z
   .strict();
 
 export type RecordPaymentPayload = z.infer<typeof RecordPaymentPayloadSchema>;
+
+// ==========================================
+// 5. WHOLESALE STOCK REQUEST & APPROVAL OPS
+// ==========================================
+
+export const StockRequestCreatePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    product_id: z.string().uuid(),
+    delta_milli: z
+      .number()
+      .int()
+      .min(-LIMITS.MAX_QUANTITY_MILLI)
+      .max(LIMITS.MAX_QUANTITY_MILLI)
+      .refine((val) => val !== 0, { message: 'delta_milli cannot be zero' }),
+    reason: z.enum(STOCK_REQUEST_REASONS),
+    note: z.string().trim().max(240).nullable().optional(),
+    requested_at: z.number().int(),
+  })
+  .strict();
+
+export type StockRequestCreatePayload = z.infer<typeof StockRequestCreatePayloadSchema>;
+
+export const StockRequestDecidePayloadSchema = z
+  .object({
+    request_id: z.string().uuid(),
+    decision: z.enum(REVIEW_DECISIONS),
+    movement_id: z.string().uuid().optional(),
+    review_note: z.string().trim().max(240).nullable().optional(),
+    reviewed_at: z.number().int(),
+  })
+  .strict();
+
+export type StockRequestDecidePayload = z.infer<typeof StockRequestDecidePayloadSchema>;
+
+// ==========================================
+// 6. EXPENSE OPS (§SH-04)
+// ==========================================
+
+export const ExpenseCreatePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    category: z.enum(EXPENSE_CATEGORIES),
+    amount_paise: z.number().int().positive().max(LIMITS.MAX_PRICE_PAISE),
+    paid_from: z.enum(EXPENSE_PAID_FROM),
+    note: z.string().trim().max(240).nullable().optional(),
+    spent_at: z.number().int(),
+  })
+  .strict();
+
+export type ExpenseCreatePayload = z.infer<typeof ExpenseCreatePayloadSchema>;
+
+export const ExpenseReviewPayloadSchema = z
+  .object({
+    expense_id: z.string().uuid(),
+    decision: z.enum(REVIEW_DECISIONS),
+    note: z.string().trim().max(240).nullable().optional(),
+    reviewed_at: z.number().int(),
+  })
+  .strict();
+
+export type ExpenseReviewPayload = z.infer<typeof ExpenseReviewPayloadSchema>;
+
+// ==========================================
+// 7. SUPPLIER OPS (§SH-04)
+// ==========================================
+
+export const SupplierCreatePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH),
+    phone: z.string().trim().max(LIMITS.PHONE_MAX_LENGTH).nullable().optional(),
+  })
+  .strict();
+
+export type SupplierCreatePayload = z.infer<typeof SupplierCreatePayloadSchema>;
+
+export const SupplierPatchFieldsSchema = z
+  .object({
+    name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH).optional(),
+    phone: z.string().trim().max(LIMITS.PHONE_MAX_LENGTH).nullable().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Patch must contain at least one field to update',
+  });
+
+export const SupplierPatchPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    baseSeq: z.number().int().nonnegative(),
+    deviceId: z.string().min(1).max(120),
+    fields: SupplierPatchFieldsSchema,
+  })
+  .strict();
+
+export type SupplierPatchPayload = z.infer<typeof SupplierPatchPayloadSchema>;
+
+export const SupplierDeletePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+  })
+  .strict();
+
+export type SupplierDeletePayload = z.infer<typeof SupplierDeletePayloadSchema>;
+
+// ==========================================
+// 8. PURCHASE & SUPPLIER PAYMENT OPS (§SH-04)
+// ==========================================
+
+export const PurchaseItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    product_id: z.string().uuid(),
+    qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI),
+    unit_cost_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+  })
+  .strict();
+
+export type PurchaseItem = z.infer<typeof PurchaseItemSchema>;
+
+export const PurchaseCreatePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    supplier_id: z.string().uuid(),
+    total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+    bought_at: z.number().int(),
+    items: z.array(PurchaseItemSchema).min(1, 'Purchase must contain at least one item'),
+  })
+  .strict();
+
+export type PurchaseCreatePayload = z.infer<typeof PurchaseCreatePayloadSchema>;
+
+export const SupplierPaymentPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    supplier_id: z.string().uuid(),
+    purchase_id: z.string().uuid().nullable().optional(),
+    amount_paise: z.number().int().positive().max(LIMITS.MAX_PRICE_PAISE),
+    method: z.enum(SUPPLIER_PAYMENT_METHODS),
+    paid_at: z.number().int(),
+  })
+  .strict();
+
+export type SupplierPaymentPayload = z.infer<typeof SupplierPaymentPayloadSchema>;
+
+// ==========================================
+// 9. REVIEWS & CASH CLOSE OPS (§SH-04)
+// ==========================================
+
+export const SaleReviewPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    sale_id: z.string().uuid(),
+    decision: z.enum(SALE_REVIEW_DECISIONS),
+    note: z.string().trim().max(240).nullable().optional(),
+    reviewed_at: z.number().int(),
+  })
+  .strict();
+
+export type SaleReviewPayload = z.infer<typeof SaleReviewPayloadSchema>;
+
+export const StockReviewPayloadSchema = z
+  .object({
+    movement_id: z.string().uuid(),
+    decision: z.enum(REVIEW_DECISIONS),
+    note: z.string().trim().max(240).nullable().optional(),
+    unit_cost_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE).nullable().optional(),
+    amount_paid_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE).nullable().optional(),
+    supplier_id: z.string().uuid().nullable().optional(),
+    reviewed_at: z.number().int(),
+  })
+  .strict();
+
+export type StockReviewPayload = z.infer<typeof StockReviewPayloadSchema>;
+
+export const CashClosePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD'),
+    counted_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+    note: z.string().trim().max(240).nullable().optional(),
+    closed_at: z.number().int(),
+  })
+  .strict();
+
+export type CashClosePayload = z.infer<typeof CashClosePayloadSchema>;

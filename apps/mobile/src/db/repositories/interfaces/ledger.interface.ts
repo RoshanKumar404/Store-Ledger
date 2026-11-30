@@ -18,8 +18,14 @@ export interface LedgerEntryInput {
   at?: number;
 }
 
+export interface LedgerSummaryRow {
+  credit_given_paise: number;
+  payments_received_paise: number;
+}
+
 export interface ILedgerRepository {
   getCustomerBalancePaise(customerId: string): Promise<number>;
   recordEntry(entry: LedgerEntryInput): Promise<string>;
   getEntriesForCustomer(customerId: string, limit?: number): Promise<LedgerEntryRow[]>;
+  getLedgerSummaryBetween(startMs: number, endMs: number): Promise<LedgerSummaryRow>;
 }
