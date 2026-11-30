@@ -1,0 +1,88 @@
+name: Test Branch CI & Server Deploy
+
+on:
+  push:
+    branches: [test]
+  pull_request:
+    branches: [main, test]
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    name: Fetch Test Branch, Migrate DB & Run All Suites
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_test_password
+          POSTGRES_DB: kirana_ledger
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://postgres:postgres_test_password@localhost:5432/kirana_ledger
+      JWT_SECRET: ci_test_jwt_secret_must_be_at_least_32_characters_long!
+      JWT_REFRESH_SECRET: ci_test_refresh_secret_at_least_32_characters_long!
+
+    steps:
+      - name: Fetch repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 11.0.9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared and sync-core packages
+        run: |
+          pnpm --filter @kirana/shared run build
+          pnpm --filter @kirana/sync-core run build
+
+      - name: Typecheck all workspaces
+        run: |
+          pnpm --filter @kirana/shared exec tsc --noEmit
+          pnpm --filter @kirana/sync-core exec tsc --noEmit
+          pnpm --filter @kirana/server exec tsc --noEmit
+          pnpm --filter @kirana/mobile exec tsc --noEmit
+
+      - name: Run database migrations
+        run: node --import tsx apps/server/src/db/migrate-cli.ts
+
+      - name: Run Shared tests
+        run: node --import tsx --test packages/shared/tests/*.test.ts
+
+      - name: Run Server tests
+        run: node --import tsx --test apps/server/tests/be21*.test.ts apps/server/tests/be23*.test.ts apps/server/tests/be26*.test.ts apps/server/tests/be04*.test.ts
+
+      - name: Run Mobile tests
+        run: node --import tsx --test apps/mobile/tests/fe*.test.ts
+
+      - name: Build server for production
+        run: pnpm --filter @kirana/server run build
+
+      - name: Trigger Test Server Deploy Hook (if configured)
+        if: github.ref == 'refs/heads/test' && env.DEPLOY_HOOK != ''
+        env:
+          DEPLOY_HOOK: ${{ secrets.SERVER_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$DEPLOY_HOOK"

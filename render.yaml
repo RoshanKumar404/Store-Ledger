@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: kirana-ledger-test-server
+    runtime: node
+    branch: test
+    plan: free
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile &&
+      pnpm --filter @kirana/shared run build &&
+      pnpm --filter @kirana/sync-core run build &&
+      pnpm --filter @kirana/server run build &&
+      cp -r apps/server/src/migrations apps/server/dist/migrations
+    startCommand: >-
+      node apps/server/dist/db/migrate-cli.js &&
+      node apps/server/dist/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 3000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kirana-ledger-test-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+
+databases:
+  - name: kirana-ledger-test-db
+    plan: free
+    databaseName: kirana_ledger
+    user: kirana_user
