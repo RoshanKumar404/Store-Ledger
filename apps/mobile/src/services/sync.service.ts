@@ -7,6 +7,10 @@ import { authenticatedFetch } from '../api/auth.api';
 let activeEngine: SyncEngine | null = null;
 const syncListeners = new Set<() => void>();
 
+export function resetSyncEngine(): void {
+  activeEngine = null;
+}
+
 export function subscribeToSyncUpdates(listener: () => void): () => void {
   syncListeners.add(listener);
   return () => {

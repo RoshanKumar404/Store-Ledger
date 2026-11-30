@@ -123,6 +123,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: theme.radii.card,
+    borderCurve: 'continuous',
     padding: theme.spacing.md,
     marginBottom: theme.spacing.sm,
     flexDirection: 'row',
@@ -152,6 +153,7 @@ const styles = StyleSheet.create({
   unitBadge: {
     backgroundColor: '#F1F5F9',
     borderRadius: theme.radii.pill,
+    borderCurve: 'continuous',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderWidth: 1,
@@ -188,6 +190,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: theme.radii.pill,
+    borderCurve: 'continuous',
   },
   stockPillNormal: {
     backgroundColor: '#ECFDF5',
@@ -238,6 +241,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: theme.radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: theme.colors.brand.primaryLight,
     ...theme.hairlines.button,
   },
@@ -250,6 +254,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: theme.radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: theme.colors.surface.input,
     ...theme.hairlines.button,
   },

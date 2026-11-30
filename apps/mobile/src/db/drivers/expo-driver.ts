@@ -56,7 +56,16 @@ export class ExpoSqliteDriver implements ISqliteDriver {
   async withExclusiveTransaction<T>(action: (tx: ISqliteDriver) => Promise<T>): Promise<T> {
     if (typeof (this.db as any).withExclusiveTransactionAsync === 'function') {
       let outcome: T;
-      await (this.db as any).withExclusiveTransactionAsync(async () => {
+      await (this.db as any).withExclusiveTransactionAsync(async (txn: SQLiteDatabase) => {
+        const txDriver = new ExpoSqliteDriver(txn);
+        outcome = await action(txDriver);
+      });
+      return outcome!;
+    }
+
+    if (typeof (this.db as any).withTransactionAsync === 'function') {
+      let outcome: T;
+      await (this.db as any).withTransactionAsync(async () => {
         outcome = await action(this);
       });
       return outcome!;

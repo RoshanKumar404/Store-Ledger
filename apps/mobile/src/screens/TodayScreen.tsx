@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -10,6 +10,8 @@ import {
   Platform,
   StatusBar,
   ActivityIndicator,
+  Animated,
+  Easing,
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
@@ -97,14 +99,30 @@ export function TodayScreen({
   const creditRupees = summary ? (summary.creditSalesPaise / 100).toFixed(2) : '0.00';
   const paymentsRupees = summary ? (summary.paymentsReceivedPaise / 100).toFixed(2) : '0.00';
 
+  const inboxAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (showReviewInbox) {
+      inboxAnim.setValue(0.85);
+      Animated.timing(inboxAnim, {
+        toValue: 1,
+        duration: 150,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [showReviewInbox, inboxAnim]);
+
   if (showReviewInbox) {
     return (
-      <OwnerReviewInboxScreen
-        onBack={() => {
-          setShowReviewInbox(false);
-          loadSummary();
-        }}
-      />
+      <Animated.View style={{ flex: 1, opacity: inboxAnim }}>
+        <OwnerReviewInboxScreen
+          onBack={() => {
+            setShowReviewInbox(false);
+            loadSummary();
+          }}
+        />
+      </Animated.View>
     );
   }
 

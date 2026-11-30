@@ -42,30 +42,48 @@ export function TactilePressable({
 }: TactilePressableProps) {
   const reduceMotion = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
   const [isFocused, setIsFocused] = useState(false);
 
   const handlePressIn: PressableProps['onPressIn'] = (e) => {
     if (!reduceMotion && !disabled) {
-      Animated.timing(scale, {
-        toValue: deformMode === 'card' ? 0.99 : 0.98,
-        duration: 100,
-        easing: EASE_OUT,
-        useNativeDriver: true,
-      }).start();
+      Animated.parallel([
+        Animated.timing(scale, {
+          toValue: deformMode === 'card' ? 0.99 : 0.982,
+          duration: 90,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 0.88,
+          duration: 90,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+      ]).start();
     }
     onPressIn?.(e);
   };
 
   const handlePressOut: PressableProps['onPressOut'] = (e) => {
     if (!reduceMotion && !disabled) {
-      Animated.timing(scale, {
-        toValue: 1,
-        duration: 140,
-        easing: EASE_OUT,
-        useNativeDriver: true,
-      }).start();
+      Animated.parallel([
+        Animated.timing(scale, {
+          toValue: 1,
+          duration: 140,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 140,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+      ]).start();
     } else {
       scale.setValue(1);
+      opacity.setValue(1);
     }
     onPressOut?.(e);
   };
@@ -91,7 +109,7 @@ export function TactilePressable({
         style={[
           style,
           isFocused && styles.focusRing,
-          !reduceMotion && { transform: [{ scale }] },
+          !reduceMotion && { opacity, transform: [{ scale }] },
         ]}
       >
         {children}
@@ -185,12 +203,14 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: theme.colors.surface.card,
     borderRadius: theme.radii.card,
+    borderCurve: 'continuous',
     padding: theme.spacing.xl,
     ...theme.hairlines.card,
     ...theme.shadows.card,
   },
   buttonBase: {
     borderRadius: theme.radii.md,
+    borderCurve: 'continuous',
     minHeight: 44,
     paddingVertical: theme.spacing.md,
     paddingHorizontal: theme.spacing.xl,

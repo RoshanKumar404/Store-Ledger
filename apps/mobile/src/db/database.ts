@@ -77,8 +77,9 @@ export class AppDatabase {
    * Execute an atomic callback inside an exclusive transaction
    */
   async withExclusiveTransaction<T>(action: (db: AppDatabase) => Promise<T>): Promise<T> {
-    return await this.driver.withExclusiveTransaction(async () => {
-      return await action(this);
+    return await this.driver.withExclusiveTransaction(async (txDriver) => {
+      const txDb = new AppDatabase(txDriver, this.role);
+      return await action(txDb);
     });
   }
 
@@ -174,6 +175,7 @@ export class AppDatabase {
     };
 
     await this.driver.withExclusiveTransaction(async (tx) => {
+      const stockReqRepo = new StockRequestRepository(tx);
       for (const change of changes) {
         const r = change.row;
         switch (change.entity) {
@@ -294,7 +296,7 @@ export class AppDatabase {
             break;
 
           case 'stock_request':
-            await this.stockRequests.upsertFromServer({
+            await stockReqRepo.upsertFromServer({
               id: String(r.id),
               product_id: String(r.product_id),
               product_name: r.product_name ? String(r.product_name) : null,
@@ -478,16 +480,29 @@ export class AppDatabase {
 
 let defaultDatabaseInstance: AppDatabase | null = null;
 let currentDbName: string | null = null;
+let dbInitPromise: Promise<AppDatabase> | null = null;
 
 export function getDatabaseNameForUser(userId?: string | null): string {
   return userId ? `kirana_${userId}.db` : 'kirana_ledger.db';
 }
 
 export async function resetDatabaseInstance(): Promise<void> {
+  if (dbInitPromise) {
+    try {
+      await dbInitPromise;
+    } catch {
+      // Ignore
+    }
+  }
   if (defaultDatabaseInstance) {
-    await defaultDatabaseInstance.close();
+    const inst = defaultDatabaseInstance;
     defaultDatabaseInstance = null;
     currentDbName = null;
+    try {
+      await inst.close();
+    } catch {
+      // Ignore
+    }
   }
 }
 
@@ -502,16 +517,43 @@ export async function getDatabase(
   const targetDbName = databaseName || getDatabaseNameForUser(session.user?.id);
   const role = userRole || session.user?.role || 'OWNER';
 
-  if (!defaultDatabaseInstance || currentDbName !== targetDbName) {
-    if (defaultDatabaseInstance) {
-      await defaultDatabaseInstance.close();
-      defaultDatabaseInstance = null;
-    }
-    const { ExpoSqliteDriver } = await import('./drivers/expo-driver');
-    const driver = await ExpoSqliteDriver.create(targetDbName);
-    defaultDatabaseInstance = new AppDatabase(driver, role);
-    await defaultDatabaseInstance.init();
-    currentDbName = targetDbName;
+  if (defaultDatabaseInstance && currentDbName === targetDbName) {
+    return defaultDatabaseInstance;
   }
-  return defaultDatabaseInstance;
+
+  while (dbInitPromise) {
+    await dbInitPromise;
+    if (defaultDatabaseInstance && currentDbName === targetDbName) {
+      return defaultDatabaseInstance;
+    }
+  }
+
+  dbInitPromise = (async () => {
+    try {
+      if (defaultDatabaseInstance && currentDbName !== targetDbName) {
+        const oldInst = defaultDatabaseInstance;
+        defaultDatabaseInstance = null;
+        currentDbName = null;
+        try {
+          await oldInst.close();
+        } catch {
+          // Ignore
+        }
+      }
+
+      if (!defaultDatabaseInstance) {
+        const { ExpoSqliteDriver } = await import('./drivers/expo-driver');
+        const driver = await ExpoSqliteDriver.create(targetDbName);
+        const newInstance = new AppDatabase(driver, role);
+        await newInstance.init();
+        defaultDatabaseInstance = newInstance;
+        currentDbName = targetDbName;
+      }
+      return defaultDatabaseInstance;
+    } finally {
+      dbInitPromise = null;
+    }
+  })();
+
+  return await dbInitPromise;
 }

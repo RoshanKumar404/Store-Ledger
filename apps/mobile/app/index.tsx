@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -6,6 +6,8 @@ import {
   SafeAreaView,
   ActivityIndicator,
   AppState,
+  Animated,
+  Easing,
 } from 'react-native';
 import { theme } from '../src/theme/tokens';
 import { useSessionStore } from '../src/store/session.store';
@@ -41,6 +43,28 @@ export default function DashboardScreen() {
   const canViewStock = useCan('stock_view');
   const canAddExpense = useCan('expense_add');
   const canProposeStock = useCan('stock_propose');
+
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const translateYAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    fadeAnim.setValue(0.85);
+    translateYAnim.setValue(5);
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 150,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateYAnim, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [activeDockTab]);
 
   useEffect(() => {
     if (!canViewReports) {
@@ -85,9 +109,6 @@ export default function DashboardScreen() {
       }
     });
 
-    // 3. Initialize local SQLite WAL engine (§FE-02)
-    getDatabase().catch(() => {});
-
     return () => {
       isMounted = false;
     };
@@ -115,36 +136,45 @@ export default function DashboardScreen() {
 
   return (
     <View style={styles.container}>
-      {activeDockTab === 'STOCK' ? (
-        <ProductCatalogScreen onBack={() => setActiveDockTab('REPORT')} />
-      ) : activeDockTab === 'CUSTOMERS' ? (
-        <CustomerListScreen onBack={() => setActiveDockTab('REPORT')} />
-      ) : activeDockTab === 'SALES' ? (
-        <SellScreen
-          onBack={() => setActiveDockTab('REPORT')}
-          onProceedToCheckout={async (cartItems) => {
-            const db = await getDatabase();
-            // Execute POS cash checkout for current cart
-            await db.sales.executeCheckout({
-              createdBy: user?.id || 'owner',
-              payment: 'CASH',
-              items: cartItems.map((item) => ({
-                productId: item.productId,
-                qtyMilli: item.qtyMilli,
-                unitPricePaise: item.unitPricePaise,
-              })),
-            });
-            setActiveDockTab('REPORT');
-          }}
-        />
-      ) : (
-        <TodayScreen
-          onOpenSell={() => setActiveDockTab('SALES')}
-          onOpenCatalog={() => setActiveDockTab('STOCK')}
-          onOpenCustomers={() => setActiveDockTab('CUSTOMERS')}
-          onOpenAccount={() => setShowAccountModal(true)}
-        />
-      )}
+      <Animated.View
+        key={activeDockTab}
+        style={{
+          flex: 1,
+          opacity: fadeAnim,
+          transform: [{ translateY: translateYAnim }],
+        }}
+      >
+        {activeDockTab === 'STOCK' ? (
+          <ProductCatalogScreen onBack={() => setActiveDockTab('REPORT')} />
+        ) : activeDockTab === 'CUSTOMERS' ? (
+          <CustomerListScreen onBack={() => setActiveDockTab('REPORT')} />
+        ) : activeDockTab === 'SALES' ? (
+          <SellScreen
+            onBack={() => setActiveDockTab('REPORT')}
+            onProceedToCheckout={async (cartItems) => {
+              const db = await getDatabase();
+              // Execute POS cash checkout for current cart
+              await db.sales.executeCheckout({
+                createdBy: user?.id || 'owner',
+                payment: 'CASH',
+                items: cartItems.map((item) => ({
+                  productId: item.productId,
+                  qtyMilli: item.qtyMilli,
+                  unitPricePaise: item.unitPricePaise,
+                })),
+              });
+              setActiveDockTab('REPORT');
+            }}
+          />
+        ) : (
+          <TodayScreen
+            onOpenSell={() => setActiveDockTab('SALES')}
+            onOpenCatalog={() => setActiveDockTab('STOCK')}
+            onOpenCustomers={() => setActiveDockTab('CUSTOMERS')}
+            onOpenAccount={() => setShowAccountModal(true)}
+          />
+        )}
+      </Animated.View>
 
       {/* Floating Cyan/Teal Bottom Dock Navigation */}
       <View style={styles.floatingDock}>
@@ -610,6 +640,7 @@ const styles = StyleSheet.create({
     height: theme.spacing.dockHeight,
     backgroundColor: theme.colors.dock.background,
     borderRadius: theme.radii.xl,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
@@ -623,6 +654,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 8,
     borderRadius: theme.radii.md,
+    borderCurve: 'continuous',
   },
   dockTabActive: {
     backgroundColor: theme.colors.dock.activePill,

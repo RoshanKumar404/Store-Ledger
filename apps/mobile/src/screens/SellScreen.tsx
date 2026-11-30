@@ -705,6 +705,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.surface.card,
     borderRadius: theme.radii.card,
+    borderCurve: 'continuous',
     padding: 14,
     minHeight: 112,
     justifyContent: 'space-between',

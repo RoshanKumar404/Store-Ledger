@@ -85,6 +85,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: theme.radii.card,
+    borderCurve: 'continuous',
     padding: theme.spacing.md,
     marginBottom: theme.spacing.sm,
     flexDirection: 'row',
@@ -142,6 +143,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: theme.radii.sm,
+    borderCurve: 'continuous',
     alignItems: 'flex-end',
     marginBottom: 6,
   },
@@ -180,6 +182,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: theme.radii.sm,
+    borderCurve: 'continuous',
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',

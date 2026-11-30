@@ -15,6 +15,8 @@ import {
   clearAuthSession,
   getAuthSession,
 } from '../security/secure-store';
+import { resetDatabaseInstance } from '../db';
+import { resetSyncEngine } from '../services/sync.service';
 
 /**
  * Single-flight token refresh promise.
@@ -109,6 +111,8 @@ export async function register(
 
   const session = parsed.data;
   await saveAuthSession(session);
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().setSession({
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
@@ -161,6 +165,8 @@ export async function login(
 
   const session = parsed.data;
   await saveAuthSession(session);
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().setSession({
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
@@ -283,6 +289,8 @@ export async function joinShop(
 
   const session = parsed.data;
   await saveAuthSession(session);
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().setSession({
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
@@ -373,6 +381,8 @@ export async function logout(serverUrlOverride?: string): Promise<void> {
 
   // Clear SecureStore credentials and memory session state
   await clearAuthSession();
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().clearSession();
 }
 
@@ -475,6 +485,8 @@ export async function joinStaff(params: {
   const rawJson = await res.json();
   const parsed = AuthResponseSchema.parse(rawJson);
   await saveAuthSession(parsed);
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().setSession({
     accessToken: parsed.accessToken,
     refreshToken: parsed.refreshToken,
@@ -513,6 +525,8 @@ export async function staffLogin(params: {
   const rawJson = await res.json();
   const parsed = AuthResponseSchema.parse(rawJson);
   await saveAuthSession(parsed);
+  resetSyncEngine();
+  await resetDatabaseInstance();
   useSessionStore.getState().setSession({
     accessToken: parsed.accessToken,
     refreshToken: parsed.refreshToken,
