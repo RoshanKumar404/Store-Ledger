@@ -14,7 +14,6 @@ import {
 import { useRouter } from 'expo-router';
 import { theme } from '../theme/tokens';
 import { login, register, joinStaff, staffLogin, AuthError } from '../api/auth.api';
-import { useSessionStore } from '../store/session.store';
 import { TactilePressable } from '../components/common/TactilePressable';
 
 interface AuthScreenProps {
@@ -42,12 +41,6 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Server URL configuration
-  const currentServerUrl = useSessionStore((state) => state.serverUrl);
-  const setServerUrl = useSessionStore((state) => state.setServerUrl);
-  const [showServerConfig, setShowServerConfig] = useState(false);
-  const [customUrl, setCustomUrl] = useState(currentServerUrl);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -149,13 +142,6 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
       }
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSaveServerUrl = () => {
-    if (customUrl.trim()) {
-      setServerUrl(customUrl.trim());
-      setShowServerConfig(false);
     }
   };
 
@@ -404,34 +390,6 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </Text>
               )}
             </TactilePressable>
-          </View>
-
-          {/* Server Config Toggle (for testbeds / LAN / emulator) */}
-          <View style={styles.serverConfigContainer}>
-            <TouchableOpacity
-              onPress={() => setShowServerConfig((prev) => !prev)}
-              style={styles.serverConfigToggle}
-            >
-              <Text style={styles.serverConfigToggleText}>
-                {showServerConfig ? 'Hide Server Settings' : 'Server Connection URL'}
-              </Text>
-            </TouchableOpacity>
-
-            {showServerConfig && (
-              <View style={styles.serverConfigBox}>
-                <Text style={styles.serverConfigLabel}>Backend API Endpoint:</Text>
-                <TextInput
-                  style={styles.serverConfigInput}
-                  value={customUrl}
-                  onChangeText={setCustomUrl}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <TouchableOpacity style={styles.serverConfigSaveBtn} onPress={handleSaveServerUrl}>
-                  <Text style={styles.serverConfigSaveBtnText}>Save URL</Text>
-                </TouchableOpacity>
-              </View>
-            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

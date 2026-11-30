@@ -98,12 +98,6 @@ export function SyncHealthModal({ visible, onClose }: SyncHealthModalProps) {
               <View style={styles.card}>
                 <Text style={styles.cardHeading}>BACKEND CONNECTIVITY</Text>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Server URL</Text>
-                  <Text style={styles.infoValue} numberOfLines={1}>
-                    {report?.serverUrl || 'Default (10.0.2.2:3000)'}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
                   <Text style={styles.infoLabel}>Ping Status</Text>
                   <Text style={styles.infoValue}>{pingStatus}</Text>
                 </View>

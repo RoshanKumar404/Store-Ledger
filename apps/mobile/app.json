@@ -30,7 +30,7 @@
       "typedRoutes": true
     },
     "extra": {
-      "apiUrl": "http://localhost:3000",
+      "apiUrl": "https://kirana-ledger-test-server.onrender.com",
       "eas": {
         "projectId": "kirana-ledger-store"
       }

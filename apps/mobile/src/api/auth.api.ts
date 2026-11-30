@@ -42,7 +42,7 @@ export class AuthError extends Error {
 function resolveServerUrl(override?: string): string {
   if (override) return override.replace(/\/+$/, '');
   const url = useSessionStore.getState().serverUrl;
-  return url ? url.replace(/\/+$/, '') : 'http://localhost:3000';
+  return url ? url.replace(/\/+$/, '') : 'https://kirana-ledger-test-server.onrender.com';
 }
 
 /**

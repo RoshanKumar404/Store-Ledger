@@ -54,7 +54,7 @@ export interface SessionState {
   clearSession: () => void;
 }
 
-const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_API_URL || 'https://kirana-ledger-test-server.onrender.com';
 
 export const useSessionStore = create<SessionState>((set) => ({
   serverUrl: DEFAULT_SERVER_URL,
