@@ -5,8 +5,7 @@ services:
     branch: test
     plan: free
     buildCommand: >-
-      corepack enable &&
-      pnpm install --frozen-lockfile &&
+      pnpm install --frozen-lockfile --prod=false &&
       pnpm --filter @kirana/shared run build &&
       pnpm --filter @kirana/sync-core run build &&
       pnpm --filter @kirana/server run build &&
