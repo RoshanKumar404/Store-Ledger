@@ -17,6 +17,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 export interface TactilePressableProps extends Omit<PressableProps, 'style'> {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  containerStyle?: StyleProp<ViewStyle>;
   deformMode?: 'card' | 'button';
   accessibilityLabel?: string;
 }
@@ -30,6 +31,7 @@ const EASE_OUT = Easing.out(Easing.cubic);
 export function TactilePressable({
   children,
   style,
+  containerStyle,
   deformMode = 'button',
   disabled,
   onPressIn,
@@ -90,6 +92,7 @@ export function TactilePressable({
 
   return (
     <Pressable
+      style={containerStyle}
       disabled={disabled}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}

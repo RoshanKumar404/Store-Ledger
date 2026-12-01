@@ -129,7 +129,7 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
         ) : null}
         <View style={styles.headerTitleGroup}>
           <Text style={styles.headerTitle}>Customer Ledger</Text>
-          <Text style={styles.headerSubtitle}>उधार खाता एवं ग्राहक सूची</Text>
+          <Text style={styles.headerSubtitle}>Credit Ledger & Customer Directory</Text>
         </View>
 
         <TouchableOpacity style={styles.addButton} onPress={handleOpenCreate} activeOpacity={0.85}>
@@ -236,7 +236,7 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
                       <ActivityIndicator size="small" color={theme.colors.brand.primary} />
                     ) : (
                       <Text style={styles.emptySecondaryBtnText}>
-                        + Add Sample Customers (डेमो ग्राहक)
+                        + Add Sample Customers
                       </Text>
                     )}
                   </TouchableOpacity>

@@ -47,6 +47,20 @@ function resolveServerUrl(override?: string): string {
   return url ? url.replace(/\/+$/, '') : 'https://kirana-ledger-test-server.onrender.com';
 }
 
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs = 20000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Standard headers required for all Kirana Ledger API requests.
  */
@@ -85,13 +99,20 @@ export async function register(
   let response: Response;
 
   try {
-    response = await fetch(`${baseUrl}/auth/register`, {
+    response = await fetchWithTimeout(`${baseUrl}/auth/register`, {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify(data),
     });
   } catch (err: any) {
     console.warn('[auth.api] register network error:', err?.message || err, 'URL:', baseUrl);
+    if (err?.name === 'AbortError') {
+      throw new AuthError(
+        'Server is waking up or timed out. Please try again in a few seconds.',
+        0,
+        'TIMEOUT_ERROR',
+      );
+    }
     throw new AuthError(
       `Unable to connect to server (${baseUrl}). Please check your internet connection or server settings.`,
       0,
@@ -135,13 +156,20 @@ export async function login(
   let response: Response;
 
   try {
-    response = await fetch(`${baseUrl}/auth/login`, {
+    response = await fetchWithTimeout(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify(credentials),
     });
   } catch (err: any) {
     console.warn('[auth.api] login network error:', err?.message || err, 'URL:', baseUrl);
+    if (err?.name === 'AbortError') {
+      throw new AuthError(
+        'Server is waking up or timed out. Please try again in a few seconds.',
+        0,
+        'TIMEOUT_ERROR',
+      );
+    }
     throw new AuthError(
       `Unable to connect to server (${baseUrl}). Please check your internet connection or server settings.`,
       0,

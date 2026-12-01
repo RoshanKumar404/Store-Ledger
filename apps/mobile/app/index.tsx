@@ -131,7 +131,7 @@ export default function DashboardScreen() {
   }
 
   if (!isAuthenticated) {
-    return <AuthScreen />;
+    return <AuthScreen onSuccess={() => {}} />;
   }
 
   return (
@@ -201,6 +201,7 @@ export default function DashboardScreen() {
               deformMode="button"
               accessibilityLabel={`${tab.label} tab`}
               accessibilityState={{ selected: isActive }}
+              containerStyle={styles.dockTabWrapper}
               style={[styles.dockTab, isActive && styles.dockTabActive]}
               onPress={() => {
                 if (tab.id === 'ADD') {
@@ -643,17 +644,24 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 6,
+    gap: 6,
     ...theme.hairlines.card,
     ...theme.shadows.dock,
+  },
+  dockTabWrapper: {
+    flex: 1,
+    height: '100%',
   },
   dockTab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: theme.radii.md,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: theme.radii.lg,
     borderCurve: 'continuous',
   },
   dockTabActive: {
@@ -669,7 +677,8 @@ const styles = StyleSheet.create({
   dockLabel: {
     fontSize: 11,
     color: theme.colors.dock.inactiveText,
-    marginTop: 2,
+    marginTop: 3,
+    letterSpacing: 0.2,
   },
   dockLabelActive: {
     fontWeight: theme.typography.fontWeight.bold,

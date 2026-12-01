@@ -252,7 +252,7 @@ export function TodayScreen({
             {/* Quick Action to open POS */}
             {onOpenSell ? (
               <JellyButton
-                label="New sale · नया बिल"
+                label="New Sale"
                 variant="primary"
                 icon={<Ionicons name="cart" size={18} color="#FFFFFF" />}
                 onPress={onOpenSell}

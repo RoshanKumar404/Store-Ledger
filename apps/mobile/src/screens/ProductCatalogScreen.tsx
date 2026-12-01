@@ -117,7 +117,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
         ) : null}
         <View style={styles.headerTitleGroup}>
           <Text style={styles.headerTitle}>Products & Inventory</Text>
-          <Text style={styles.headerSubtitle}>उत्पाद और स्टॉक सूची</Text>
+          <Text style={styles.headerSubtitle}>Products & Stock Inventory</Text>
         </View>
       </View>
 
@@ -231,7 +231,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
                       <ActivityIndicator size="small" color={theme.colors.brand.primary} />
                     ) : (
                       <Text style={styles.emptySecondaryBtnText}>
-                        + Add Sample Kirana Items (डेमो उत्पाद)
+                        + Add Sample Store Items
                       </Text>
                     )}
                   </TouchableOpacity>

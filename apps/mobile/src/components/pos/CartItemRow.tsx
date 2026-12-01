@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, TouchableOpacity, TextInput } from 'react-native';
 import { theme } from '../../theme/tokens';
 import type { CartItem } from '../../hooks/useCart';
 
@@ -7,33 +7,90 @@ interface CartItemRowProps {
   item: CartItem;
   onIncrement: (productId: string) => void;
   onDecrement: (productId: string) => void;
+  onUpdateQty: (productId: string, newQtyMilli: number) => void;
+  onUpdatePrice: (productId: string, newPricePaise: number) => void;
   onRemove: (productId: string) => void;
   onEditWeight?: (item: CartItem) => void;
 }
 
-function formatCartQuantity(qtyMilli: number, unit: 'pc' | 'kg' | 'l'): string {
+function formatQtyInput(qtyMilli: number, unit: 'pc' | 'kg' | 'l'): string {
   if (unit === 'pc') {
-    return `${Math.round(qtyMilli / 1000)}`;
+    return String(Math.round(qtyMilli / 1000));
   }
   const qty = qtyMilli / 1000;
-  return qty % 1 === 0 ? `${qty.toFixed(0)} ${unit}` : `${qty.toFixed(3)} ${unit}`;
+  return qty % 1 === 0 ? qty.toFixed(0) : Number(qty.toFixed(3)).toString();
+}
+
+function formatPriceInput(pricePaise: number): string {
+  const rupees = pricePaise / 100;
+  return pricePaise % 100 === 0 ? rupees.toFixed(0) : rupees.toFixed(2);
 }
 
 export const CartItemRow = React.memo(function CartItemRow({
   item,
   onIncrement,
   onDecrement,
+  onUpdateQty,
+  onUpdatePrice,
   onRemove,
   onEditWeight,
 }: CartItemRowProps) {
   const lineTotalRupees = (item.lineTotalPaise / 100).toFixed(2);
-  const unitPriceRupees = (item.unitPricePaise / 100).toFixed(2);
-  const qtyDisplay = formatCartQuantity(item.qtyMilli, item.unit);
   const isFractionalUnit = item.unit === 'kg' || item.unit === 'l';
+
+  const [qtyText, setQtyText] = useState(() => formatQtyInput(item.qtyMilli, item.unit));
+  const [isEditingQty, setIsEditingQty] = useState(false);
+
+  const [priceText, setPriceText] = useState(() => formatPriceInput(item.unitPricePaise));
+  const [isEditingPrice, setIsEditingPrice] = useState(false);
+
+  useEffect(() => {
+    if (!isEditingQty) {
+      setQtyText(formatQtyInput(item.qtyMilli, item.unit));
+    }
+  }, [item.qtyMilli, item.unit, isEditingQty]);
+
+  useEffect(() => {
+    if (!isEditingPrice) {
+      setPriceText(formatPriceInput(item.unitPricePaise));
+    }
+  }, [item.unitPricePaise, isEditingPrice]);
+
+  const handleQtyChange = (val: string) => {
+    const cleaned = val.replace(/[^0-9.]/g, '');
+    setQtyText(cleaned);
+    const parsed = parseFloat(cleaned);
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      const nextMilli =
+        item.unit === 'pc' ? Math.round(parsed) * 1000 : Math.round(parsed * 1000);
+      if (nextMilli > 0) {
+        onUpdateQty(item.productId, nextMilli);
+      }
+    }
+  };
+
+  const handleQtyBlur = () => {
+    setIsEditingQty(false);
+    setQtyText(formatQtyInput(item.qtyMilli, item.unit));
+  };
+
+  const handlePriceChange = (val: string) => {
+    const cleaned = val.replace(/[^0-9.]/g, '');
+    setPriceText(cleaned);
+    const parsed = parseFloat(cleaned);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      onUpdatePrice(item.productId, Math.round(parsed * 100));
+    }
+  };
+
+  const handlePriceBlur = () => {
+    setIsEditingPrice(false);
+    setPriceText(formatPriceInput(item.unitPricePaise));
+  };
 
   return (
     <View style={styles.container}>
-      {/* Product Details */}
+      {/* Product Details + Editable Selling Price */}
       <View style={styles.detailsCol}>
         <View style={styles.titleRow}>
           <Text style={styles.productName} numberOfLines={1}>
@@ -44,12 +101,32 @@ export const CartItemRow = React.memo(function CartItemRow({
           </View>
         </View>
 
-        <Text style={styles.rateText}>
-          ₹{unitPriceRupees} / {item.unit}
-        </Text>
+        <View style={styles.priceEditRow}>
+          <Text style={styles.currencyPrefix}>₹</Text>
+          <TextInput
+            style={styles.priceInput}
+            value={priceText}
+            onChangeText={handlePriceChange}
+            onFocus={() => setIsEditingPrice(true)}
+            onBlur={handlePriceBlur}
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            accessibilityLabel={`Selling price for ${item.name}`}
+          />
+          <Text style={styles.perUnitLabel}>/ {item.unit}</Text>
+          {isFractionalUnit && onEditWeight ? (
+            <TouchableOpacity
+              onPress={() => onEditWeight(item)}
+              style={styles.weightPresetBtn}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Text style={styles.weightPresetText}>Presets</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
 
-      {/* Stepper Controls */}
+      {/* Stepper + Direct Qty Input */}
       <View style={styles.stepperContainer}>
         <TouchableOpacity
           style={styles.stepBtn}
@@ -60,15 +137,16 @@ export const CartItemRow = React.memo(function CartItemRow({
           <Text style={styles.stepBtnText}>-</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.qtyBox, isFractionalUnit && styles.qtyBoxInteractive]}
-          onPress={() => isFractionalUnit && onEditWeight && onEditWeight(item)}
-          disabled={!isFractionalUnit}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.qtyText}>{qtyDisplay}</Text>
-          {isFractionalUnit ? <Text style={styles.tapToEditHint}>tap</Text> : null}
-        </TouchableOpacity>
+        <TextInput
+          style={styles.qtyInput}
+          value={qtyText}
+          onChangeText={handleQtyChange}
+          onFocus={() => setIsEditingQty(true)}
+          onBlur={handleQtyBlur}
+          keyboardType={item.unit === 'pc' ? 'number-pad' : 'decimal-pad'}
+          selectTextOnFocus
+          accessibilityLabel={`Quantity for ${item.name}`}
+        />
 
         <TouchableOpacity
           style={styles.stepBtn}
@@ -139,9 +217,47 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: theme.colors.text.secondary,
   },
-  rateText: {
+  priceEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  currencyPrefix: {
     fontSize: 12,
+    fontWeight: '600',
     color: theme.colors.text.secondary,
+    marginRight: 2,
+  },
+  priceInput: {
+    minWidth: 48,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: theme.radii.xs,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  perUnitLabel: {
+    fontSize: 11,
+    color: theme.colors.text.secondary,
+    marginLeft: 4,
+  },
+  weightPresetBtn: {
+    marginLeft: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: theme.radii.xs,
+    backgroundColor: theme.colors.brand.accentLight,
+  },
+  weightPresetText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: theme.colors.brand.accentDark,
   },
   stepperContainer: {
     flexDirection: 'row',
@@ -169,26 +285,20 @@ const styles = StyleSheet.create({
     color: theme.colors.text.primary,
     lineHeight: 18,
   },
-  qtyBox: {
-    paddingHorizontal: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+  qtyInput: {
     minWidth: 44,
-  },
-  qtyBoxInteractive: {
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.brand.primary,
-    borderStyle: 'dashed',
-  },
-  qtyText: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginHorizontal: 2,
     fontSize: 13,
     fontWeight: '700',
     color: theme.colors.text.primary,
-  },
-  tapToEditHint: {
-    fontSize: 8,
-    color: theme.colors.brand.primary,
-    fontWeight: '600',
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radii.xs,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   priceCol: {
     alignItems: 'flex-end',

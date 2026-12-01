@@ -15,6 +15,7 @@ import {
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { StockService } from '../../services/stock.service';
+import { ProductService } from '../../services/product.service';
 import { StockRequestService } from '../../services/stock-request.service';
 import { runSyncCycle } from '../../services/sync.service';
 import { useSessionStore } from '../../store/session.store';
@@ -30,6 +31,7 @@ interface StockSheetModalProps {
 }
 
 type SheetTab = 'STOCK_IN' | 'STOCK_COUNT';
+type EntryMeasure = 'base' | 'sub' | 'pack';
 
 export function StockSheetModal({
   visible,
@@ -38,6 +40,9 @@ export function StockSheetModal({
   onSuccess,
 }: StockSheetModalProps) {
   const [activeTab, setActiveTab] = useState<SheetTab>('STOCK_IN');
+  const [selectedUnit, setSelectedUnit] = useState<'pc' | 'kg' | 'l'>('pc');
+  const [entryMeasure, setEntryMeasure] = useState<EntryMeasure>('base');
+  const [packSizeInput, setPackSizeInput] = useState('12');
   const [stockInQty, setStockInQty] = useState('');
   const [stockInReason, setStockInReason] = useState<'PURCHASE' | 'ADJUSTMENT'>('PURCHASE');
   const [requestDirection, setRequestDirection] = useState<'ADD' | 'REMOVE'>('ADD');
@@ -54,6 +59,9 @@ export function StockSheetModal({
   useEffect(() => {
     if (visible && product) {
       setActiveTab('STOCK_IN');
+      setSelectedUnit(product.unit);
+      setEntryMeasure('base');
+      setPackSizeInput('12');
       setStockInQty('');
       setStockInReason('PURCHASE');
       setRequestDirection('ADD');
@@ -65,15 +73,32 @@ export function StockSheetModal({
   }, [visible, product]);
 
   const unitFactor = useMemo(() => {
-    if (!product) return 1000;
-    return product.unit === 'pc' ? 1000 : 1000;
-  }, [product]);
+    if (entryMeasure === 'sub' && (selectedUnit === 'kg' || selectedUnit === 'l')) {
+      return 1; // 1 g or 1 ml = 1 milli-unit
+    }
+    if (entryMeasure === 'pack' && selectedUnit === 'pc') {
+      const packCount = parseFloat(packSizeInput);
+      const validPack = !isNaN(packCount) && packCount > 0 ? packCount : 1;
+      return Math.round(validPack * 1000);
+    }
+    return 1000;
+  }, [entryMeasure, selectedUnit, packSizeInput]);
+
+  const activeMeasureLabel = useMemo(() => {
+    if (entryMeasure === 'sub') {
+      return selectedUnit === 'kg' ? 'g' : selectedUnit === 'l' ? 'ml' : 'pc';
+    }
+    if (entryMeasure === 'pack' && selectedUnit === 'pc') {
+      return `pack (×${packSizeInput || '1'})`;
+    }
+    return selectedUnit;
+  }, [entryMeasure, selectedUnit, packSizeInput]);
 
   const currentStockUnits = useMemo(() => {
     if (!product) return '0';
     const val = product.stock_milli / 1000;
-    return val.toFixed(product.unit === 'pc' ? 0 : 2);
-  }, [product]);
+    return val.toFixed(selectedUnit === 'pc' ? 0 : 2);
+  }, [product, selectedUnit]);
 
   const stockInMilli = useMemo(() => {
     const parsed = parseFloat(stockInQty);
@@ -86,21 +111,21 @@ export function StockSheetModal({
     const currentMilli = product.stock_milli;
     const projectedMilli = currentMilli + stockInMilli;
     const val = projectedMilli / 1000;
-    return val.toFixed(product.unit === 'pc' ? 0 : 2);
-  }, [product, stockInMilli]);
+    return val.toFixed(selectedUnit === 'pc' ? 0 : 2);
+  }, [product, stockInMilli, selectedUnit]);
 
   const countedMilli = useMemo(() => {
     const parsed = parseFloat(countedQty);
     if (isNaN(parsed) || parsed < 0) return 0;
-    return Math.round(parsed * unitFactor);
-  }, [countedQty, unitFactor]);
+    return Math.round(parsed * 1000);
+  }, [countedQty]);
 
   const countDiffUnits = useMemo(() => {
     if (!product || !countedQty) return null;
     const diff = (countedMilli - product.stock_milli) / 1000;
     const sign = diff > 0 ? '+' : '';
-    return `${sign}${diff.toFixed(product.unit === 'pc' ? 0 : 2)}`;
-  }, [product, countedQty, countedMilli]);
+    return `${sign}${diff.toFixed(selectedUnit === 'pc' ? 0 : 2)}`;
+  }, [product, countedQty, countedMilli, selectedUnit]);
 
   const handleStockInSubmit = async () => {
     if (!product) return;
@@ -137,6 +162,11 @@ export function StockSheetModal({
         return;
       }
 
+      if (selectedUnit !== product.unit) {
+        const productService = new ProductService(db);
+        await productService.updateProduct(product.id, { unit: selectedUnit });
+      }
+
       const stockService = new StockService(db);
       const result = await stockService.addStock({
         productId: product.id,
@@ -166,6 +196,11 @@ export function StockSheetModal({
     setErrorMessage(null);
     try {
       const db = await getDatabase();
+      if (selectedUnit !== product.unit) {
+        const productService = new ProductService(db);
+        await productService.updateProduct(product.id, { unit: selectedUnit });
+      }
+
       const stockService = new StockService(db);
 
       await stockService.recordStockCount({
@@ -284,8 +319,105 @@ export function StockSheetModal({
             {activeTab === 'STOCK_IN' ? (
               /* TAB 1: STOCK-IN (PURCHASE) */
               <View style={styles.tabContent}>
+                {/* Editable Unit Measure Type */}
+                <Text style={styles.subLabel}>Unit Measure Type:</Text>
+                <View style={styles.unitMeasureRow}>
+                  {(['pc', 'kg', 'l'] as const).map((u) => {
+                    const active = selectedUnit === u;
+                    return (
+                      <TouchableOpacity
+                        key={u}
+                        style={[styles.unitMeasureChip, active && styles.unitMeasureChipActive]}
+                        onPress={() => {
+                          setSelectedUnit(u);
+                          setEntryMeasure('base');
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.unitMeasureText,
+                            active && styles.unitMeasureTextActive,
+                          ]}
+                        >
+                          {u === 'pc' ? 'Piece (pc)' : u === 'kg' ? 'Kg' : 'Litre (l)'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Entry Measure Helper (g/ml/pack) */}
+                <View style={styles.entryMeasureRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.entryMeasureChip,
+                      entryMeasure === 'base' && styles.entryMeasureChipActive,
+                    ]}
+                    onPress={() => setEntryMeasure('base')}
+                  >
+                    <Text
+                      style={[
+                        styles.entryMeasureText,
+                        entryMeasure === 'base' && styles.entryMeasureTextActive,
+                      ]}
+                    >
+                      In {selectedUnit}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {selectedUnit === 'kg' || selectedUnit === 'l' ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.entryMeasureChip,
+                        entryMeasure === 'sub' && styles.entryMeasureChipActive,
+                      ]}
+                      onPress={() => setEntryMeasure('sub')}
+                    >
+                      <Text
+                        style={[
+                          styles.entryMeasureText,
+                          entryMeasure === 'sub' && styles.entryMeasureTextActive,
+                        ]}
+                      >
+                        {selectedUnit === 'kg' ? 'In Grams (g)' : 'In ml'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.entryMeasureChip,
+                        entryMeasure === 'pack' && styles.entryMeasureChipActive,
+                      ]}
+                      onPress={() => setEntryMeasure('pack')}
+                    >
+                      <Text
+                        style={[
+                          styles.entryMeasureText,
+                          entryMeasure === 'pack' && styles.entryMeasureTextActive,
+                        ]}
+                      >
+                        Pack / Box
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {entryMeasure === 'pack' && selectedUnit === 'pc' ? (
+                    <View style={styles.packSizeBox}>
+                      <Text style={styles.packSizeLabel}>1 pack =</Text>
+                      <TextInput
+                        style={styles.packSizeInput}
+                        value={packSizeInput}
+                        onChangeText={setPackSizeInput}
+                        keyboardType="decimal-pad"
+                        selectTextOnFocus
+                      />
+                      <Text style={styles.packSizeLabel}>pc</Text>
+                    </View>
+                  ) : null}
+                </View>
+
                 <Text style={styles.inputLabel}>
-                  Incoming Quantity to Add ({product.unit}):
+                  Incoming Quantity to Add ({activeMeasureLabel}):
                 </Text>
 
                 <TextInput
@@ -414,7 +546,7 @@ export function StockSheetModal({
                             stockInReason === 'PURCHASE' && styles.reasonTextActive,
                           ]}
                         >
-                          Purchase / Mal Aaya
+                          Purchase (Stock-In)
                         </Text>
                       </TouchableOpacity>
 
@@ -862,5 +994,89 @@ const styles = StyleSheet.create({
     color: theme.colors.text.primary,
     backgroundColor: theme.colors.surface.input,
     marginBottom: 12,
+  },
+  unitMeasureRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  unitMeasureChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+  },
+  unitMeasureChipActive: {
+    backgroundColor: theme.colors.brand.primary,
+    borderColor: theme.colors.brand.primary,
+  },
+  unitMeasureText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text.secondary,
+  },
+  unitMeasureTextActive: {
+    color: '#FFFFFF',
+  },
+  entryMeasureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  entryMeasureChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  entryMeasureChipActive: {
+    backgroundColor: theme.colors.brand.accentLight,
+    borderColor: theme.colors.brand.accent,
+  },
+  entryMeasureText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: theme.colors.text.secondary,
+  },
+  entryMeasureTextActive: {
+    color: theme.colors.brand.accentDark,
+    fontWeight: '700',
+  },
+  packSizeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  packSizeLabel: {
+    fontSize: 12,
+    color: theme.colors.text.secondary,
+    fontWeight: '500',
+  },
+  packSizeInput: {
+    minWidth: 38,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
   },
 });

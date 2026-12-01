@@ -16,6 +16,7 @@ import {
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { PosService } from '../services/pos.service';
+import { CustomerService } from '../services/customer.service';
 import { useCart, CartItem } from '../hooks/useCart';
 import { useSessionStore } from '../store/session.store';
 import { useCan } from '../hooks/useCan';
@@ -26,9 +27,37 @@ import { MyBillsModal } from '../components/pos/MyBillsModal';
 import { TactilePressable } from '../components/common/TactilePressable';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
+import type { CustomerWithBalance } from '../db/repositories/interfaces/customer.interface';
 import type { CheckoutResult } from '../db/repositories/interfaces/sale.interface';
 
 type QuickPaymentMode = 'CASH' | 'UPI' | 'CREDIT';
+
+function getTodayDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseBillDateToTimestamp(dateStr: string): number {
+  const trimmed = dateStr.trim();
+  if (!trimmed || trimmed === getTodayDateString()) {
+    return Date.now();
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return Date.now();
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(year, month, day, 12, 0, 0, 0);
+  if (Number.isNaN(parsed.getTime())) {
+    return Date.now();
+  }
+  return parsed.getTime();
+}
 
 interface SellScreenProps {
   onBack?: () => void;
@@ -43,6 +72,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
     totalRupees,
     addItem,
     updateItemQty,
+    updateItemPrice,
     incrementQty,
     decrementQty,
     removeItem,
@@ -66,6 +96,19 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
   const [weightModalItem, setWeightModalItem] = useState<CartItem | null>(null);
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
   const [completedReceipt, setCompletedReceipt] = useState<CheckoutResult | null>(null);
+  const [lastSavedBillNumber, setLastSavedBillNumber] = useState<number | null>(null);
+
+  // Numeric Bill Form state (Bill No., Date, Customer)
+  const [billNumber, setBillNumber] = useState<number>(1001);
+  const [billDate, setBillDate] = useState<string>(() => getTodayDateString());
+  const [customers, setCustomers] = useState<CustomerWithBalance[]>([]);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithBalance | null>(null);
+  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showNewCustomerInline, setShowNewCustomerInline] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
 
   const posServiceRef = useRef<PosService | null>(null);
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -80,9 +123,17 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
 
   const loadProducts = useCallback(async () => {
     try {
+      const db = await getDatabase();
       const service = await getPosService();
-      const prods = await service.getFrequentProducts(24);
+      const custService = new CustomerService(db);
+      const [prods, recentSales, customerList] = await Promise.all([
+        service.getFrequentProducts(24),
+        db.sales.findRecent(1000),
+        custService.getCustomers(),
+      ]);
       setFrequentProducts(prods);
+      setBillNumber(1001 + recentSales.length);
+      setCustomers(customerList);
     } catch {
       // Handled silently
     } finally {
@@ -164,23 +215,58 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
     [updateItemQty],
   );
 
+  const handleCreateInlineCustomer = useCallback(async () => {
+    const trimmedName = newCustomerName.trim();
+    if (!trimmedName) {
+      Alert.alert('Customer Name Required', 'Please enter a customer name.');
+      return;
+    }
+    setIsCreatingCustomer(true);
+    try {
+      const db = await getDatabase();
+      const custService = new CustomerService(db);
+      const newId = await custService.createCustomer({
+        name: trimmedName,
+        phone: newCustomerPhone.trim() || null,
+      });
+      const updated = await custService.getCustomers();
+      setCustomers(updated);
+      const created = updated.find((c) => c.id === newId) ?? null;
+      setSelectedCustomer(created);
+      setShowNewCustomerInline(false);
+      setShowCustomerPicker(false);
+      setNewCustomerName('');
+      setNewCustomerPhone('');
+      setCustomerSearch('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to add customer';
+      Alert.alert('Error', msg);
+    } finally {
+      setIsCreatingCustomer(false);
+    }
+  }, [newCustomerName, newCustomerPhone]);
+
   const handleCheckoutSuccess = useCallback(
     (result: CheckoutResult) => {
+      setLastSavedBillNumber(billNumber);
       clearCart();
       setIsCartExpanded(false);
+      setSelectedCustomer(null);
+      setShowCustomerPicker(false);
+      setBillDate(getTodayDateString());
       setCompletedReceipt(result);
       loadProducts();
       if (onProceedToCheckout) {
         onProceedToCheckout([], result.totalPaise);
       }
     },
-    [clearCart, loadProducts, onProceedToCheckout],
+    [billNumber, clearCart, loadProducts, onProceedToCheckout],
   );
 
   const handleCompleteSale = useCallback(async () => {
     if (cartItems.length === 0 || isSubmitting) return;
 
-    if (paymentMode === 'CREDIT') {
+    if (paymentMode === 'CREDIT' && !selectedCustomer) {
       setCheckoutModalVisible(true);
       return;
     }
@@ -188,9 +274,12 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
     setIsSubmitting(true);
     try {
       const db = await getDatabase();
+      const soldAt = parseBillDateToTimestamp(billDate);
       const result = await db.sales.executeCheckout({
+        customerId: selectedCustomer?.id ?? null,
         createdBy: user?.id ?? 'owner',
         payment: paymentMode,
+        soldAt,
         items: cartItems.map((item) => {
           const unitPrice =
             discountPct > 0
@@ -210,7 +299,16 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [cartItems, discountPct, handleCheckoutSuccess, isSubmitting, paymentMode, user?.id]);
+  }, [
+    billDate,
+    cartItems,
+    discountPct,
+    handleCheckoutSuccess,
+    isSubmitting,
+    paymentMode,
+    selectedCustomer,
+    user?.id,
+  ]);
 
   const displayedProducts = searchQuery.trim().length > 0 ? searchResults : frequentProducts;
 
@@ -289,7 +387,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
         ) : null}
 
         <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>Sell · बिल</Text>
+          <Text style={styles.headerTitle}>Sell</Text>
           <Text style={styles.headerSubtitle}>Tap items to add to bill</Text>
         </View>
 
@@ -325,7 +423,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             <View style={styles.receiptDot} />
             <View>
               <Text style={styles.receiptSuccessTitle}>
-                Sale #{completedReceipt.saleId.slice(0, 8)} saved
+                Bill #{lastSavedBillNumber ?? completedReceipt.saleId.slice(0, 8)} saved
               </Text>
               <Text style={styles.receiptSuccessSubtitle}>
                 Total ₹{(completedReceipt.totalPaise / 100).toFixed(2)} · Outbox queued
@@ -397,21 +495,176 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
         />
       )}
 
-      {/* Expandable Cart & 1-Tap Payment Checkout Bar */}
+      {/* Expandable Bill Form & 1-Tap Payment Checkout Bar */}
       <View style={styles.checkoutDock}>
-        {isCartExpanded && cartItems.length > 0 ? (
+        {isCartExpanded ? (
           <View style={styles.cartDrawer}>
-            <ScrollView style={styles.cartDrawerScroll}>
-              {cartItems.map((item) => (
-                <CartItemRow
-                  key={item.productId}
-                  item={item}
-                  onIncrement={incrementQty}
-                  onDecrement={decrementQty}
-                  onRemove={removeItem}
-                  onEditWeight={handleOpenWeightModal}
-                />
-              ))}
+            <ScrollView style={styles.cartDrawerScroll} keyboardShouldPersistTaps="handled">
+              {/* Bill Header Form: Numeric Bill No., Date, Customer */}
+              <View style={styles.billFormCard}>
+                <View style={styles.billMetaRow}>
+                  <View style={styles.billNoBadge}>
+                    <Text style={styles.billMetaLabel}>BILL NO.</Text>
+                    <Text style={styles.billNoValue}>#{billNumber}</Text>
+                  </View>
+
+                  <View style={styles.billDateBox}>
+                    <Text style={styles.billMetaLabel}>DATE</Text>
+                    <TextInput
+                      style={styles.billDateInput}
+                      value={billDate}
+                      onChangeText={setBillDate}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={theme.colors.text.muted}
+                      maxLength={10}
+                      accessibilityLabel="Bill date"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.customerRow}>
+                  <TouchableOpacity
+                    style={styles.customerSelectBtn}
+                    onPress={() => setShowCustomerPicker((prev) => !prev)}
+                    activeOpacity={0.75}
+                    accessibilityLabel="Choose customer for bill"
+                  >
+                    <Ionicons
+                      name="person-outline"
+                      size={15}
+                      color={selectedCustomer ? theme.colors.brand.accentDark : theme.colors.text.secondary}
+                    />
+                    <Text
+                      style={[
+                        styles.customerSelectText,
+                        selectedCustomer && styles.customerSelectTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {selectedCustomer
+                        ? `${selectedCustomer.name}${selectedCustomer.phone ? ` (${selectedCustomer.phone})` : ''}`
+                        : 'Add Customer (Optional · Walk-in)'}
+                    </Text>
+                    <Ionicons
+                      name={showCustomerPicker ? 'chevron-up' : 'chevron-down'}
+                      size={15}
+                      color={theme.colors.text.muted}
+                    />
+                  </TouchableOpacity>
+
+                  {selectedCustomer ? (
+                    <TouchableOpacity
+                      style={styles.clearCustomerBtn}
+                      onPress={() => setSelectedCustomer(null)}
+                      accessibilityLabel="Clear selected customer"
+                    >
+                      <Ionicons name="close" size={15} color={theme.colors.text.secondary} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {showCustomerPicker ? (
+                  <View style={styles.customerDropdown}>
+                    <View style={styles.customerSearchRow}>
+                      <TextInput
+                        style={styles.customerSearchInput}
+                        placeholder="Search customer name or phone..."
+                        placeholderTextColor={theme.colors.text.muted}
+                        value={customerSearch}
+                        onChangeText={setCustomerSearch}
+                      />
+                      <TouchableOpacity
+                        style={styles.newCustToggleBtn}
+                        onPress={() => setShowNewCustomerInline((prev) => !prev)}
+                      >
+                        <Text style={styles.newCustToggleText}>
+                          {showNewCustomerInline ? 'List' : '+ New'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {showNewCustomerInline ? (
+                      <View style={styles.newCustForm}>
+                        <TextInput
+                          style={styles.newCustInput}
+                          placeholder="Customer name *"
+                          placeholderTextColor={theme.colors.text.muted}
+                          value={newCustomerName}
+                          onChangeText={setNewCustomerName}
+                        />
+                        <TextInput
+                          style={styles.newCustInput}
+                          placeholder="Phone (optional)"
+                          placeholderTextColor={theme.colors.text.muted}
+                          value={newCustomerPhone}
+                          onChangeText={setNewCustomerPhone}
+                          keyboardType="phone-pad"
+                        />
+                        <TouchableOpacity
+                          style={styles.newCustSaveBtn}
+                          onPress={handleCreateInlineCustomer}
+                          disabled={isCreatingCustomer}
+                        >
+                          {isCreatingCustomer ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.newCustSaveText}>Save & Use Customer</Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <View style={styles.customerListBox}>
+                        {customers
+                          .filter((c) => {
+                            const q = customerSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              c.name.toLowerCase().includes(q) ||
+                              (c.phone && c.phone.includes(q))
+                            );
+                          })
+                          .slice(0, 6)
+                          .map((c) => (
+                            <TouchableOpacity
+                              key={c.id}
+                              style={styles.customerOption}
+                              onPress={() => {
+                                setSelectedCustomer(c);
+                                setShowCustomerPicker(false);
+                                setCustomerSearch('');
+                              }}
+                            >
+                              <Text style={styles.customerOptionName}>{c.name}</Text>
+                              {c.phone ? (
+                                <Text style={styles.customerOptionPhone}>{c.phone}</Text>
+                              ) : null}
+                            </TouchableOpacity>
+                          ))}
+                      </View>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Editable Line Items (Direct Total Pieces & Editable Selling Price) */}
+              {cartItems.length === 0 ? (
+                <Text style={styles.emptyBillHint}>
+                  Tap any product tile above to add items to Bill #{billNumber}
+                </Text>
+              ) : (
+                cartItems.map((item) => (
+                  <CartItemRow
+                    key={item.productId}
+                    item={item}
+                    onIncrement={incrementQty}
+                    onDecrement={decrementQty}
+                    onUpdateQty={updateItemQty}
+                    onUpdatePrice={updateItemPrice}
+                    onRemove={removeItem}
+                    onEditWeight={handleOpenWeightModal}
+                  />
+                ))
+              )}
             </ScrollView>
           </View>
         ) : null}
@@ -419,21 +672,18 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
         {/* Summary & Expand Toggle */}
         <View style={styles.checkoutSummaryRow}>
           <TouchableOpacity
-            onPress={() => {
-              if (cartItems.length > 0) setIsCartExpanded((prev) => !prev);
-            }}
-            disabled={cartItems.length === 0}
+            onPress={() => setIsCartExpanded((prev) => !prev)}
             style={styles.summaryTapArea}
-            accessibilityLabel={isCartExpanded ? 'Hide cart items' : 'View cart items'}
+            accessibilityLabel={isCartExpanded ? 'Hide bill form' : 'Open bill form'}
           >
             <Text style={styles.checkoutTotal}>
               {itemCount} {itemCount === 1 ? 'item' : 'items'} · ₹{totalRupees}
             </Text>
-            {cartItems.length > 0 ? (
+            <View style={styles.billFormTogglePill}>
               <Text style={styles.expandLink}>
-                {isCartExpanded ? 'Hide bill' : 'View bill'}
+                {isCartExpanded ? `Hide Bill #${billNumber}` : `Bill Form #${billNumber}`}
               </Text>
-            ) : null}
+            </View>
           </TouchableOpacity>
         </View>
 
@@ -512,7 +762,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
               <ActivityIndicator size="small" color={theme.colors.text.inverse} />
             ) : (
               <Text style={styles.chargeBtnText}>
-                {paymentMode === 'CREDIT' ? 'Choose Customer' : 'Complete Sale'}
+                {paymentMode === 'CREDIT' && !selectedCustomer ? 'Choose Customer' : 'Complete Sale'}
               </Text>
             )}
           </TactilePressable>
@@ -807,14 +1057,190 @@ const styles = StyleSheet.create({
     ...theme.shadows.dock,
   },
   cartDrawer: {
-    maxHeight: 200,
+    maxHeight: 340,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.surface.border,
     marginBottom: 10,
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   cartDrawerScroll: {
-    maxHeight: 190,
+    maxHeight: 330,
+  },
+  billFormCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: theme.radii.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    marginBottom: 10,
+  },
+  billMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 8,
+  },
+  billNoBadge: {
+    backgroundColor: theme.colors.brand.primary,
+    borderRadius: theme.radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  billMetaLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.5,
+  },
+  billNoValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  billDateBox: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radii.sm,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  billDateInput: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+    padding: 0,
+    fontVariant: ['tabular-nums'],
+  },
+  customerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  customerSelectBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radii.sm,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  customerSelectText: {
+    flex: 1,
+    fontSize: 12,
+    color: theme.colors.text.secondary,
+  },
+  customerSelectTextActive: {
+    color: theme.colors.brand.accentDark,
+    fontWeight: '600',
+  },
+  clearCustomerBtn: {
+    padding: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radii.sm,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  customerDropdown: {
+    marginTop: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radii.sm,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    padding: 8,
+  },
+  customerSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  customerSearchInput: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: theme.radii.xs,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 12,
+    color: theme.colors.text.primary,
+  },
+  newCustToggleBtn: {
+    backgroundColor: theme.colors.brand.accentLight,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: theme.radii.xs,
+  },
+  newCustToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.brand.accentDark,
+  },
+  newCustForm: {
+    gap: 6,
+  },
+  newCustInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: theme.radii.xs,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 12,
+    color: theme.colors.text.primary,
+  },
+  newCustSaveBtn: {
+    backgroundColor: theme.colors.brand.primary,
+    borderRadius: theme.radii.xs,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  newCustSaveText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  customerListBox: {
+    maxHeight: 130,
+  },
+  customerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  customerOptionName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  customerOptionPhone: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+  },
+  emptyBillHint: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: theme.colors.text.muted,
+    paddingVertical: 10,
+  },
+  billFormTogglePill: {
+    backgroundColor: theme.colors.brand.amberLight,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.radii.pill,
   },
   checkoutSummaryRow: {
     marginBottom: 10,

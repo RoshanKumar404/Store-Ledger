@@ -164,7 +164,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
               resizeMode="contain"
             />
             <Text style={styles.appTitle}>Store Ledger</Text>
-            <Text style={styles.appSubtitle}>किराना लेजर · Fast & Offline-First POS</Text>
+            <Text style={styles.appSubtitle}>Fast & Offline-First POS</Text>
           </View>
 
           {/* Mode Switcher Tabs */}
@@ -233,7 +233,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
           <View style={styles.card}>
             {mode === 'register' && (
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>Shop Name / दुकान का नाम</Text>
+                <Text style={styles.label}>Shop Name</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. Gupta Wholesale Traders"
@@ -250,7 +250,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
             {mode === 'staff_join' && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Invite Code / आमंत्रण कोड (8 characters)</Text>
+                  <Text style={styles.label}>Invite Code (8 characters)</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="e.g. 7X9K2P4M"
@@ -265,7 +265,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Your Name / आपका नाम</Text>
+                  <Text style={styles.label}>Your Name</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="e.g. Ramesh Kumar"
@@ -279,7 +279,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Choose 6-Digit PIN / 6 अंकों का पिन</Text>
+                  <Text style={styles.label}>Choose 6-Digit PIN</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="••••••"
@@ -298,7 +298,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
             {mode === 'staff_login' && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Staff Username / यूज़रनेम</Text>
+                  <Text style={styles.label}>Staff Username</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="e.g. ramu_4k7q"
@@ -312,7 +312,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>6-Digit PIN / 6 अंकों का पिन</Text>
+                  <Text style={styles.label}>6-Digit PIN</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="••••••"
@@ -331,7 +331,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
             {(mode === 'owner_login' || mode === 'register') && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Email Address / ईमेल</Text>
+                  <Text style={styles.label}>Email Address</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="shopkeeper@example.com"
@@ -346,7 +346,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Password / पासवर्ड (min 8 characters)</Text>
+                  <Text style={styles.label}>Password (min 8 characters)</Text>
                   <View style={styles.passwordContainer}>
                     <TextInput
                       style={styles.passwordInput}
@@ -384,12 +384,12 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
               ) : (
                 <Text style={styles.submitButtonText}>
                   {mode === 'owner_login'
-                    ? 'Owner Login · लॉगिन'
+                    ? 'Owner Login'
                     : mode === 'staff_login'
-                      ? 'Staff PIN Login · लॉगिन'
+                      ? 'Staff PIN Login'
                       : mode === 'staff_join'
-                        ? 'Join with Code · जुड़ें'
-                        : 'Create Shop · खाता बनाएं'}
+                        ? 'Join with Code'
+                        : 'Create Shop'}
                 </Text>
               )}
             </TactilePressable>

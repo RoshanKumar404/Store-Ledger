@@ -19,6 +19,7 @@ export interface UseCartResult {
   totalRupees: string;
   addItem: (product: ProductWithStock, qtyMilli?: number) => void;
   updateItemQty: (productId: string, newQtyMilli: number) => void;
+  updateItemPrice: (productId: string, newUnitPricePaise: number) => void;
   incrementQty: (productId: string, stepMilli?: number) => void;
   decrementQty: (productId: string, stepMilli?: number) => void;
   removeItem: (productId: string) => void;
@@ -93,6 +94,22 @@ export function useCart(): UseCartResult {
     });
   }, []);
 
+  const updateItemPrice = useCallback((productId: string, newUnitPricePaise: number) => {
+    const safePrice = Math.max(0, Math.round(newUnitPricePaise));
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.productId === productId) {
+          return {
+            ...item,
+            unitPricePaise: safePrice,
+            lineTotalPaise: calculateLineTotal(item.qtyMilli, safePrice),
+          };
+        }
+        return item;
+      }),
+    );
+  }, []);
+
   const incrementQty = useCallback((productId: string, stepMilli?: number) => {
     setItems((prev) =>
       prev.map((item) => {
@@ -156,6 +173,7 @@ export function useCart(): UseCartResult {
     totalRupees,
     addItem,
     updateItemQty,
+    updateItemPrice,
     incrementQty,
     decrementQty,
     removeItem,
