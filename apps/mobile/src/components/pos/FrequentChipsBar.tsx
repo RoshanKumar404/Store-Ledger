@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   chipInCart: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: theme.colors.brand.primary,
   },
   inCartIndicator: {

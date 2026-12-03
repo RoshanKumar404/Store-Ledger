@@ -765,7 +765,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chipActive: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: theme.colors.brand.primary,
   },
   chipText: {
@@ -783,7 +783,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   chipSubTextActive: {
-    color: '#059669',
+    color: '#C2410C',
   },
   input: {
     backgroundColor: '#F8FAFC',

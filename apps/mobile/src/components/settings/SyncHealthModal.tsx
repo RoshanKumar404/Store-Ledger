@@ -708,7 +708,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   verifyToggleApproved: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: '#A7F3D0',
   },
   verifyToggleHeld: {

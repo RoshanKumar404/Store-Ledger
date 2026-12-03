@@ -834,7 +834,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   quickChip: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderWidth: 1,
     borderColor: '#A7F3D0',
     borderRadius: theme.radii.pill,
@@ -879,7 +879,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   reasonOptionActive: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: theme.colors.brand.primary,
   },
   reasonText: {

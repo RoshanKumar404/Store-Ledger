@@ -506,7 +506,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   paymentModeBtnActive: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: theme.colors.brand.primary,
   },
   paymentModeText: {
@@ -581,7 +581,7 @@ const styles = StyleSheet.create({
   changeDueAmount: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#059669',
+    color: '#C2410C',
   },
   upiNoticeCard: {
     backgroundColor: '#F0FDF4',

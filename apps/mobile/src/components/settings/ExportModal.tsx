@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
   warningSub: { fontSize: 11, color: '#92400E', lineHeight: 16 },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: '#64748B', letterSpacing: 0.6, marginTop: 6 },
   dsCard: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC' },
-  dsCardActive: { backgroundColor: '#ECFDF5', borderColor: theme.colors.brand.primary },
+  dsCardActive: { backgroundColor: '#EFE9DF', borderColor: theme.colors.brand.primary },
   dsTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   dsTitleActive: { color: theme.colors.brand.primaryDark },
   dsDesc: { fontSize: 11, color: '#64748B', marginTop: 2 },

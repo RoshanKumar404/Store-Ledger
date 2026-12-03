@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
   },
   stockPillNormal: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
   },
   stockPillLow: {
     backgroundColor: '#FEF2F2',

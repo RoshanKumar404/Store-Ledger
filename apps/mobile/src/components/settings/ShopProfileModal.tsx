@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
   switchLabel: { fontSize: 13, fontWeight: '600', color: '#0F172A', flex: 1, marginRight: 10 },
   widthRow: { flexDirection: 'row', gap: 10 },
   widthBtn: { flex: 1, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CBD5E1', alignItems: 'center', backgroundColor: '#F8FAFC' },
-  widthBtnActive: { backgroundColor: '#ECFDF5', borderColor: theme.colors.brand.primary },
+  widthBtnActive: { backgroundColor: '#EFE9DF', borderColor: theme.colors.brand.primary },
   widthBtnText: { fontSize: 13, fontWeight: '600', color: '#475569' },
   widthBtnTextActive: { color: theme.colors.brand.primaryDark, fontWeight: '700' },
   saveBtn: { backgroundColor: theme.colors.brand.primary, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 14 },
