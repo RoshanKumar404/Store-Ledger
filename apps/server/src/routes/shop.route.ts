@@ -100,7 +100,7 @@ export const shopRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       // Audit log
       await client.query(
-        `INSERT INTO audit_log (shop_id, user_id, action, entity, entity_id, meta)
+        `INSERT INTO audit_log (shop_id, actor_id, action, entity, entity_id, meta)
          VALUES ($1, $2, 'SHOP_PROFILE_UPDATE', 'shop', $1, $3::jsonb)`,
         [user.shopId, user.id, JSON.stringify({ fields: Object.keys(data) })],
       );

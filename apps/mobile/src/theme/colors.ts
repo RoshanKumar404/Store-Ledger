@@ -1,85 +1,85 @@
 /**
- * Kirana Ledger Theme: Deep Emerald Forest & Warm Gold / Cream
- * Derived from modern financial & store ledger branding.
- * Commanding Deep Emerald (#0D4838) primary, Warm Gold (#D97706 / #EAA827) highlights,
- * crisp off-white canvas (#F4F7F6), and WCAG AA compliant typography.
+ * Kirana Ledger Theme: Warm Paper & Ink (Unslop Direction)
+ * Calm, exact, warm — inspired by paper khata ledgers, wooden shop counters, and thermal bills.
+ * Warm ledger paper canvas (#F7F4EE), off-white cards (#FDFBF7), deep ink (#1F1B16),
+ * and a single Ledger Terracotta accent (#C2410C) with WCAG AA+ contrast.
  */
 
 export const colors = {
-  // Brand & Accent Colors (Deep Emerald & Warm Gold)
+  // Brand & Accent Colors (Ink & Ledger Terracotta)
   brand: {
-    primary: '#0D4838', // Deep Emerald Forest Green
-    primaryDark: '#062E24', // Deep Obsidian Emerald
-    primaryLight: '#E6F4F0', // Soft Ice Emerald tint
-    accent: '#059669', // Vivid Emerald Green
-    accentLight: '#D1FAE5', // Light Emerald tint
-    accentDark: '#047857', // Deep Royal Emerald
-    amber: '#D97706', // Warm Ledger Gold / Saffron
-    amberDark: '#B45309', // High contrast gold text
-    amberLight: '#FEF3C7', // Soft warm gold tint
+    primary: '#1F1B16', // Deep Ledger Ink
+    primaryDark: '#12100D', // Deepest Ink
+    primaryLight: '#EFE9DF', // Raised Warm Paper tint
+    accent: '#C2410C', // Ledger Terracotta (5.2:1 contrast with white)
+    accentLight: '#FFEDD5', // Soft Terracotta tint
+    accentDark: '#9A3412', // Deep Terracotta
+    amber: '#B45309', // Warm Udhaar Amber
+    amberDark: '#92400E', // High contrast amber text
+    amberLight: '#FEF3C7', // Soft amber tint
   },
 
-  // Financial & Operational Semantics (WCAG AA on #FFFFFF)
+  // Financial & Operational Semantics (WCAG AA on #FDFBF7)
   financial: {
-    sales: '#059669', // Vivid Emerald Green
-    profit: '#059669',
-    expense: '#E11D48', // Rose Crimson
-    debt: '#D97706', // Amber Gold
-    creditGiven: '#D97706',
-    paymentReceived: '#059669',
+    sales: '#16A34A', // Muted Positive Green
+    profit: '#16A34A',
+    expense: '#DC2626', // Crisp Crimson
+    debt: '#B45309', // Udhaar Amber
+    creditGiven: '#B45309',
+    paymentReceived: '#16A34A',
   },
 
   // Status Dots & Indicators
   status: {
-    synced: '#10B981',
-    syncing: '#059669',
-    offline: '#F59E0B',
-    attention: '#F59E0B',
-    error: '#EF4444',
-    inStock: '#10B981',
-    lowStock: '#F59E0B',
-    outOfStock: '#EF4444',
+    synced: '#16A34A',
+    syncing: '#C2410C',
+    offline: '#B45309',
+    attention: '#B45309',
+    error: '#DC2626',
+    inStock: '#16A34A',
+    lowStock: '#B45309',
+    outOfStock: '#DC2626',
   },
 
-  // Surfaces & Backgrounds (Crisp Warm Canvas + Pure White Cards)
+  // Surfaces & Backgrounds (Warm Paper Ramp)
   surface: {
-    background: '#F4F7F6', // Off-white warm slate canvas
-    backgroundBottom: '#F4F7F6',
-    card: '#FFFFFF',
-    cardWarm: '#FFFDF7', // Subtle warm cream touch for cards
+    background: '#F7F4EE', // Warm ledger paper
+    backgroundBottom: '#F7F4EE',
+    card: '#FDFBF7', // Crisp warm paper card
+    cardWarm: '#FDFBF7',
     cardElevated: '#FFFFFF',
-    input: '#F1F5F9', // Slate 100 raised surface
-    border: 'rgba(13, 72, 56, 0.10)',
-    borderLight: 'rgba(13, 72, 56, 0.05)',
-    divider: 'rgba(13, 72, 56, 0.08)',
-    overlay: 'rgba(6, 46, 36, 0.55)',
-    tabTrack: '#E6F4F0',
-    tabPill: '#FFFFFF',
+    input: '#EFE9DF', // Raised warm surface
+    border: 'rgba(31, 27, 22, 0.08)',
+    borderLight: 'rgba(31, 27, 22, 0.05)',
+    divider: 'rgba(31, 27, 22, 0.08)',
+    overlay: 'rgba(18, 16, 13, 0.55)',
+    tabTrack: '#EFE9DF',
+    tabPill: '#FDFBF7',
   },
 
-  // Border shortcut
+  // Border shortcut (8% ink hairline)
   border: {
-    subtle: 'rgba(13, 72, 56, 0.06)',
-    default: 'rgba(13, 72, 56, 0.12)',
+    subtle: 'rgba(31, 27, 22, 0.06)',
+    default: 'rgba(31, 27, 22, 0.10)',
   },
 
-  // Bottom Navigation Bar (Deep Emerald Dock + Vivid Emerald Active Pill)
+  // Bottom Navigation Bar (Quiet Ink Dock + Terracotta Active Pill)
   dock: {
-    background: '#062E24',
-    backgroundGradientEnd: '#062E24',
-    activePill: '#059669',
-    activeText: '#FFFFFF',
-    inactiveText: '#94A3B8',
+    background: '#1F1B16',
+    backgroundGradientEnd: '#1F1B16',
+    activePill: '#C2410C',
+    activeText: '#FDFBF7',
+    inactiveText: '#AAA398',
   },
 
-  // Text & Typography Contrast (WCAG AA+)
+  // Text & Typography Contrast (3-role Warm Ink Ramp)
   text: {
-    primary: '#0F172A',
-    secondary: '#334155',
-    muted: '#64748B',
-    inverse: '#FFFFFF',
-    brand: '#0D4838',
-    accent: '#059669',
+    primary: '#1F1B16',
+    secondary: '#5E554A',
+    muted: '#7B7266',
+    inverse: '#FDFBF7',
+    brand: '#1F1B16',
+    accent: '#C2410C',
   },
 } as const;
 
