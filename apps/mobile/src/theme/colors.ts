@@ -21,22 +21,22 @@ export const colors = {
 
   // Financial & Operational Semantics (WCAG AA on #FDFBF7)
   financial: {
-    sales: '#16A34A', // Muted Positive Green
-    profit: '#16A34A',
+    sales: '#EA580C', // Muted Positive Green
+    profit: '#EA580C',
     expense: '#DC2626', // Crisp Crimson
     debt: '#B45309', // Udhaar Amber
     creditGiven: '#B45309',
-    paymentReceived: '#16A34A',
+    paymentReceived: '#EA580C',
   },
 
   // Status Dots & Indicators
   status: {
-    synced: '#16A34A',
+    synced: '#EA580C',
     syncing: '#C2410C',
     offline: '#B45309',
     attention: '#B45309',
     error: '#DC2626',
-    inStock: '#16A34A',
+    inStock: '#EA580C',
     lowStock: '#B45309',
     outOfStock: '#DC2626',
   },

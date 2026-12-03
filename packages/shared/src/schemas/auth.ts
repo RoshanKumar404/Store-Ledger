@@ -87,7 +87,7 @@ export const AuthResponseSchema = z
         username: z.string().nullable().optional(),
         name: z.string().nullable().optional(),
         role: z.enum(USER_ROLES),
-        permissions: PermissionFlagsSchema.nullable().optional(),
+        permissions: PermissionFlagsSchema.nullable().optional().transform((v) => v ?? undefined),
         version: z.number().int().nonnegative().optional(),
       })
       .passthrough(),
@@ -95,7 +95,7 @@ export const AuthResponseSchema = z
       .object({
         id: z.string().uuid(),
         name: z.string(),
-        joinCode: z.string().nullable().optional(),
+        joinCode: z.string().nullable().optional().transform((v) => v ?? undefined),
       })
       .passthrough(),
     deviceCode: z.string().nullable().optional(),

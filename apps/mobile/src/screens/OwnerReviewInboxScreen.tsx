@@ -518,11 +518,11 @@ const styles = StyleSheet.create({
   verifyBtn: {
     paddingVertical: 6,
     paddingHorizontal: 14,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFEDD5',
     borderRadius: theme.radii.sm,
   },
   verifyBtnText: {
-    color: '#15803D',
+    color: '#C2410C',
     fontSize: 13,
     fontWeight: '600',
   },

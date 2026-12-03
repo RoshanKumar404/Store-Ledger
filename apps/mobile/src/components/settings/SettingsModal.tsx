@@ -1188,7 +1188,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   createInviteBtnText: {
-    color: '#15803D',
+    color: '#C2410C',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1235,7 +1235,7 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
   },
   reactivateText: {
-    color: '#15803D',
+    color: '#C2410C',
   },
   modalOverlayInner: {
     flex: 1,

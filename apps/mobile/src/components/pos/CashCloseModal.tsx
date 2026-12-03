@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
   diffText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#15803D',
+    color: '#C2410C',
   },
   diffTextAlert: {
     color: '#B91C1C',

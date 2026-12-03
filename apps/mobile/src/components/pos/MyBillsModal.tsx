@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
   },
   chipVerified: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFEDD5',
   },
   chipVoided: {
     backgroundColor: '#FEE2E2',
@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
     color: '#D97706',
   },
   chipTextVerified: {
-    color: '#16A34A',
+    color: '#EA580C',
   },
   chipTextVoided: {
     color: '#DC2626',

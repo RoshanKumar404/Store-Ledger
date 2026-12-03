@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
   previewAmount: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#15803D',
+    color: '#C2410C',
     marginTop: 2,
   },
   previewFormula: {

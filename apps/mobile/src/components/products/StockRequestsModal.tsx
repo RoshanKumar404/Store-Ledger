@@ -308,7 +308,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   deltaPositive: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFEDD5',
   },
   deltaNegative: {
     backgroundColor: '#FEE2E2',
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   statusApproved: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFEDD5',
     color: '#14532D',
   },
   statusRejected: {

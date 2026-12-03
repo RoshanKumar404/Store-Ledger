@@ -575,7 +575,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeGreen: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFEDD5',
   },
   badgeAmber: {
     backgroundColor: '#FEF3C7',
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   badgeTextGreen: {
-    color: '#15803D',
+    color: '#C2410C',
   },
   badgeTextAmber: {
     color: '#B45309',

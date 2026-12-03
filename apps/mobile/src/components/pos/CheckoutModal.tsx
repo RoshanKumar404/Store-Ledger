@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
   },
   upiNoticeSubtitle: {
     fontSize: 12,
-    color: '#15803D',
+    color: '#C2410C',
     lineHeight: 16,
   },
   customerSection: {
