@@ -13,7 +13,7 @@ import type { ProductWithStock } from '../db/repositories/interfaces/product.int
 
 export interface CreateProductInput {
   name: string;
-  unit: 'pc' | 'kg' | 'l';
+  unit: string;
   price_paise: number;
   low_stock_milli?: number;
   barcode?: string | null;
@@ -22,7 +22,7 @@ export interface CreateProductInput {
 
 export interface UpdateProductFields {
   name?: string;
-  unit?: 'pc' | 'kg' | 'l';
+  unit?: string;
   price_paise?: number;
   low_stock_milli?: number;
   barcode?: string | null;

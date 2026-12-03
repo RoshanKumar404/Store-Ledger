@@ -15,18 +15,18 @@ import {
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
-import { TodayService, type TodaySummary } from '../services/today.service';
+import { TodayService, type TodaySummary, type MonthlyUdhaarSummary } from '../services/today.service';
 import { StockRequestService } from '../services/stock-request.service';
 import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
 import { StockSheetModal } from '../components/products/StockSheetModal';
 import { StockRequestsModal } from '../components/products/StockRequestsModal';
 import { CashCloseModal } from '../components/pos/CashCloseModal';
+import { SyncHealthModal } from '../components/settings/SyncHealthModal';
 import { OwnerReviewInboxScreen } from './OwnerReviewInboxScreen';
 import { useSessionStore } from '../store/session.store';
 import { useCan } from '../hooks/useCan';
 import { SalesMonthlyGraph } from '../components/analytics/SalesMonthlyGraph';
 import { JellyButton, TactilePressable } from '../components/common/TactilePressable';
-import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 interface TodayScreenProps {
@@ -49,6 +49,11 @@ export function TodayScreen({
   const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   const [showRequestsModal, setShowRequestsModal] = useState(false);
   const [showReviewInbox, setShowReviewInbox] = useState(false);
+  const [showSyncHealth, setShowSyncHealth] = useState(false);
+  const [graphRefreshTick, setGraphRefreshTick] = useState(0);
+  const [udhaarYear, setUdhaarYear] = useState(() => new Date().getFullYear());
+  const [udhaarMonth, setUdhaarMonth] = useState(() => new Date().getMonth() + 1);
+  const [monthlyUdhaar, setMonthlyUdhaar] = useState<MonthlyUdhaarSummary | null>(null);
   const [showCashClose, setShowCashClose] = useState(false);
 
   const shop = useSessionStore((state) => state.shop);
@@ -62,19 +67,22 @@ export function TodayScreen({
       const db = await getDatabase();
       const todayService = new TodayService(db);
       const reqService = new StockRequestService(db);
-      const [data, pendingReqs] = await Promise.all([
+      const [data, pendingReqs, monthUdhaar] = await Promise.all([
         todayService.getTodaySummary(),
         reqService.getPendingCount(),
+        todayService.getMonthlyUdhaarSummary(udhaarYear, udhaarMonth),
       ]);
       setSummary(data);
       setPendingRequestsCount(pendingReqs);
+      setMonthlyUdhaar(monthUdhaar);
+      setGraphRefreshTick((t) => t + 1);
     } catch {
       // Handled silently
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [udhaarYear, udhaarMonth]);
 
   useEffect(() => {
     loadSummary();
@@ -98,6 +106,7 @@ export function TodayScreen({
   const upiRupees = summary ? (summary.upiSalesPaise / 100).toFixed(2) : '0.00';
   const creditRupees = summary ? (summary.creditSalesPaise / 100).toFixed(2) : '0.00';
   const paymentsRupees = summary ? (summary.paymentsReceivedPaise / 100).toFixed(2) : '0.00';
+  const expensesRupees = summary ? (summary.expensesTotalPaise / 100).toFixed(2) : '0.00';
 
   const inboxAnim = useRef(new Animated.Value(1)).current;
 
@@ -138,11 +147,11 @@ export function TodayScreen({
           >
             <Text style={styles.avatarText}>{initial}</Text>
           </TactilePressable>
-          <View>
+          <View style={styles.headerTextCol}>
             <Text style={styles.shopTitle} numberOfLines={1}>
               {shopName}
             </Text>
-            <Text style={styles.dateSubtitle}>
+            <Text style={styles.dateSubtitle} numberOfLines={1}>
               {summary?.dateFormatted || 'Today'} · IST
             </Text>
           </View>
@@ -154,9 +163,9 @@ export function TodayScreen({
               style={styles.headerActionPill}
               onPress={() => setShowReviewInbox(true)}
               activeOpacity={0.75}
+              accessibilityLabel="Open sales and expense verification"
             >
-              <Ionicons name="mail-outline" size={13} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
-              <Text style={styles.headerActionPillText}>Inbox</Text>
+              <Text style={styles.headerActionPillText}>Verify</Text>
             </TouchableOpacity>
           ) : null}
 
@@ -165,16 +174,14 @@ export function TodayScreen({
             onPress={() => setShowCashClose(true)}
             activeOpacity={0.75}
           >
-            <Ionicons name="lock-closed-outline" size={13} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
             <Text style={styles.headerActionPillText}>Day Close</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.syncStatusBadge}
-            onPress={() => {
-              runSyncCycle().catch(() => {});
-            }}
+            onPress={() => setShowSyncHealth(true)}
             activeOpacity={0.75}
+            accessibilityLabel="View pending sync queue"
           >
             <View
               style={[
@@ -254,7 +261,6 @@ export function TodayScreen({
               <JellyButton
                 label="New Sale"
                 variant="primary"
-                icon={<Ionicons name="cart" size={18} color="#FFFFFF" />}
                 onPress={onOpenSell}
                 accessibilityLabel="Create new sale"
               />
@@ -262,7 +268,14 @@ export function TodayScreen({
           </View>
 
           {/* Four Executive KPI Cards */}
-          <Text style={styles.sectionTitle}>Key metrics</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Key metrics</Text>
+            {onOpenCustomers ? (
+              <TouchableOpacity onPress={onOpenCustomers} accessibilityLabel="Open Udhaar and customer ledger">
+                <Text style={styles.viewCatalogLink}>Udhaar Ledger ›</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <View style={styles.gridRow}>
             <View style={styles.metricCard}>
               <Text style={styles.metricLabel}>Cash sales</Text>
@@ -286,6 +299,7 @@ export function TodayScreen({
           <View style={styles.gridRow}>
             <TactilePressable
               deformMode="card"
+              containerStyle={{ flex: 1 }}
               style={styles.metricCard}
               onPress={onOpenCustomers}
               accessibilityLabel="View customers for Udhaar given"
@@ -300,6 +314,7 @@ export function TodayScreen({
 
             <TactilePressable
               deformMode="card"
+              containerStyle={{ flex: 1 }}
               style={styles.metricCard}
               onPress={onOpenCustomers}
               accessibilityLabel="View customers for Udhaar collected"
@@ -308,13 +323,105 @@ export function TodayScreen({
               <Text style={styles.metricAmount}>₹{paymentsRupees}</Text>
               <View style={styles.kpiSubRow}>
                 <View style={[styles.statusDot, { backgroundColor: theme.colors.status.inStock }]} />
-                <Text style={styles.metricSubPositive}>Khata jama</Text>
+                <Text style={styles.metricSubPositive}>Payments received</Text>
               </View>
             </TactilePressable>
           </View>
 
-          {/* Sales Monthly & Daily Revenue Bar Graph */}
-          <SalesMonthlyGraph onRefreshTrigger={isRefreshing ? 1 : 0} />
+          <View style={styles.gridRow}>
+            <View style={styles.metricCard}>
+              <Text style={styles.metricLabel}>Today&apos;s Expenses</Text>
+              <Text style={styles.metricAmount}>₹{expensesRupees}</Text>
+              <View style={styles.kpiSubRow}>
+                <View style={[styles.statusDot, { backgroundColor: theme.colors.financial.expense }]} />
+                <Text style={styles.metricSubAmber}>Shop spend</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Monthly Udhaar Tracker (Stored & Viewed Separately Per Month) */}
+          <View style={styles.monthlyUdhaarCard}>
+            <View style={styles.monthlyUdhaarHeader}>
+              <View>
+                <Text style={styles.sectionTitle}>Monthly Udhaar</Text>
+                <Text style={styles.monthlyUdhaarSub}>Tracked separately per month</Text>
+              </View>
+              <View style={styles.monthNavRow}>
+                <TouchableOpacity
+                  style={styles.monthNavBtn}
+                  onPress={() => {
+                    if (udhaarMonth === 1) {
+                      setUdhaarMonth(12);
+                      setUdhaarYear((y) => y - 1);
+                    } else {
+                      setUdhaarMonth((m) => m - 1);
+                    }
+                  }}
+                >
+                  <Text style={styles.monthNavArrow}>‹</Text>
+                </TouchableOpacity>
+                <Text style={styles.monthNavLabel}>
+                  {monthlyUdhaar?.monthName || `${udhaarMonth}/${udhaarYear}`}
+                </Text>
+                <TouchableOpacity
+                  style={styles.monthNavBtn}
+                  onPress={() => {
+                    const now = new Date();
+                    if (udhaarYear === now.getFullYear() && udhaarMonth >= now.getMonth() + 1) return;
+                    if (udhaarMonth === 12) {
+                      setUdhaarMonth(1);
+                      setUdhaarYear((y) => y + 1);
+                    } else {
+                      setUdhaarMonth((m) => m + 1);
+                    }
+                  }}
+                >
+                  <Text style={styles.monthNavArrow}>›</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.gridRow}>
+              <TactilePressable
+                deformMode="card"
+                containerStyle={{ flex: 1 }}
+                style={styles.metricCard}
+                onPress={onOpenCustomers}
+              >
+                <Text style={styles.metricLabel}>Month Udhaar Given</Text>
+                <Text style={styles.metricAmount}>
+                  ₹{((monthlyUdhaar?.udhaarGivenPaise ?? 0) / 100).toFixed(2)}
+                </Text>
+                <View style={styles.kpiSubRow}>
+                  <View style={[styles.statusDot, { backgroundColor: theme.colors.status.lowStock }]} />
+                  <Text style={styles.metricSubAmber}>
+                    {monthlyUdhaar?.monthName || 'This month'}
+                  </Text>
+                </View>
+              </TactilePressable>
+
+              <TactilePressable
+                deformMode="card"
+                containerStyle={{ flex: 1 }}
+                style={styles.metricCard}
+                onPress={onOpenCustomers}
+              >
+                <Text style={styles.metricLabel}>Month Udhaar Collected</Text>
+                <Text style={styles.metricAmount}>
+                  ₹{((monthlyUdhaar?.udhaarCollectedPaise ?? 0) / 100).toFixed(2)}
+                </Text>
+                <View style={styles.kpiSubRow}>
+                  <View style={[styles.statusDot, { backgroundColor: theme.colors.status.inStock }]} />
+                  <Text style={styles.metricSubPositive}>
+                    Net: ₹{((monthlyUdhaar?.netUdhaarPaise ?? 0) / 100).toFixed(2)}
+                  </Text>
+                </View>
+              </TactilePressable>
+            </View>
+          </View>
+
+          {/* Sales Monthly & Daily Revenue Sine-Wave Graph (Owner Only) */}
+          {canViewReports ? <SalesMonthlyGraph onRefreshTrigger={graphRefreshTick} /> : null}
 
           {/* Compact Low-Stock Table */}
           <View style={styles.lowStockSection}>
@@ -404,6 +511,13 @@ export function TodayScreen({
         visible={showCashClose}
         onClose={() => setShowCashClose(false)}
       />
+
+      {/* Pending Sync / Outbox Details Modal */}
+      <SyncHealthModal
+        visible={showSyncHealth}
+        onClose={() => setShowSyncHealth(false)}
+        onSynced={loadSummary}
+      />
     </SafeAreaView>
   );
 }
@@ -427,8 +541,14 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     flex: 1,
+    minWidth: 0,
+    marginRight: 8,
+  },
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   avatarPill: {
     width: 40,
@@ -806,5 +926,47 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#14532D',
     marginLeft: 8,
+  },
+  monthlyUdhaarCard: {
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  monthlyUdhaarHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+    gap: 8,
+  },
+  monthlyUdhaarSub: {
+    fontSize: 11,
+    color: theme.colors.text.secondary,
+    marginTop: -6,
+  },
+  monthNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  monthNavBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: theme.colors.surface.input,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthNavArrow: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    lineHeight: 18,
+  },
+  monthNavLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.brand.primaryDark,
   },
 });

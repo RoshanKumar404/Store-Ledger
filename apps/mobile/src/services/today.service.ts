@@ -12,6 +12,7 @@ export interface TodaySummary {
   upiSalesPaise: number;
   creditSalesPaise: number;
   paymentsReceivedPaise: number;
+  expensesTotalPaise: number;
   lowStockProducts: ProductWithStock[];
   lowStockCount: number;
 }
@@ -36,11 +37,15 @@ export class TodayService {
     const endOfDayMs = getIstDayEnd(timestampMs);
 
     // Run parallel reads for maximum performance
-    const [salesSummary, ledgerSummary, lowStockProducts] = await Promise.all([
+    const [salesSummary, ledgerSummary, expensesTotalPaise, lowStockProducts] = await Promise.all([
       this.db.sales.getSalesSummaryBetween(startOfDayMs, endOfDayMs),
       this.db.ledger.getLedgerSummaryBetween(startOfDayMs, endOfDayMs),
+      this.db.expenses.getTotalExpensesPaise(startOfDayMs, endOfDayMs),
       this.db.products.findAllWithStock(undefined, true),
     ]);
+
+    const creditSalesPaise = Math.max(ledgerSummary.credit_given_paise, salesSummary.credit_paise);
+    const extraDirectUdhaarPaise = Math.max(0, ledgerSummary.credit_given_paise - salesSummary.credit_paise);
 
     // Format IST date string (e.g. "Monday, 19 October 2026")
     const dateFormatted = new Date(startOfDayMs + 19_800_000).toLocaleDateString('en-IN', {
@@ -55,12 +60,13 @@ export class TodayService {
       dateFormatted,
       startOfDayMs,
       endOfDayMs,
-      salesTotalPaise: salesSummary.total_paise,
+      salesTotalPaise: salesSummary.total_paise + extraDirectUdhaarPaise,
       salesCount: salesSummary.sales_count,
       cashSalesPaise: salesSummary.cash_paise,
       upiSalesPaise: salesSummary.upi_paise,
-      creditSalesPaise: ledgerSummary.credit_given_paise || salesSummary.credit_paise,
+      creditSalesPaise,
       paymentsReceivedPaise: ledgerSummary.payments_received_paise,
+      expensesTotalPaise,
       lowStockProducts,
       lowStockCount: lowStockProducts.length,
     };
@@ -134,6 +140,45 @@ export class TodayService {
       days,
     };
   }
+
+  /**
+   * Computes monthly Udhaar (credit given & collected) separately for a given month.
+   */
+  async getMonthlyUdhaarSummary(
+    year: number = new Date().getFullYear(),
+    month: number = new Date().getMonth() + 1,
+  ): Promise<MonthlyUdhaarSummary> {
+    const startOfMonthMs = Date.UTC(year, month - 1, 1, 0, 0, 0) - 19_800_000;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const endOfMonthMs = Date.UTC(year, month - 1, daysInMonth, 23, 59, 59, 999) - 19_800_000;
+
+    const summary = await this.db.ledger.getLedgerSummaryBetween(startOfMonthMs, endOfMonthMs);
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    const monthName = `${monthNames[month - 1] ?? 'Month'} ${year}`;
+    const udhaarGivenPaise = summary?.credit_given_paise ?? 0;
+    const udhaarCollectedPaise = summary?.payments_received_paise ?? 0;
+
+    return {
+      year,
+      month,
+      monthName,
+      udhaarGivenPaise,
+      udhaarCollectedPaise,
+      netUdhaarPaise: udhaarGivenPaise - udhaarCollectedPaise,
+    };
+  }
+}
+
+export interface MonthlyUdhaarSummary {
+  year: number;
+  month: number;
+  monthName: string;
+  udhaarGivenPaise: number;
+  udhaarCollectedPaise: number;
+  netUdhaarPaise: number;
 }
 
 export interface MonthDayPoint {

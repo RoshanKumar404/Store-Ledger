@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -24,6 +24,7 @@ import { CartItemRow } from '../components/pos/CartItemRow';
 import { WeightModal } from '../components/pos/WeightModal';
 import { CheckoutModal } from '../components/pos/CheckoutModal';
 import { MyBillsModal } from '../components/pos/MyBillsModal';
+import { ReceiptModal } from '../components/pos/ReceiptModal';
 import { TactilePressable } from '../components/common/TactilePressable';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
@@ -97,6 +98,9 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
   const [completedReceipt, setCompletedReceipt] = useState<CheckoutResult | null>(null);
   const [lastSavedBillNumber, setLastSavedBillNumber] = useState<number | null>(null);
+
+  // Horizontal Scroll vs Grid layout toggle
+  const [isHorizontalScroll, setIsHorizontalScroll] = useState(true);
 
   // Numeric Bill Form state (Bill No., Date, Customer)
   const [billNumber, setBillNumber] = useState<number>(1001);
@@ -180,9 +184,20 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
 
   const handleSelectProduct = useCallback(
     (product: ProductWithStock) => {
+      if (product.stock_milli <= 0) {
+        Alert.alert('Out of Stock', `${product.name} has 0 stock. Stock cannot go negative.`);
+        return;
+      }
+      const existing = cartItems.find((c) => c.productId === product.id);
+      const stepMilli = 1000;
+      if (existing && existing.qtyMilli + stepMilli > product.stock_milli) {
+        const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
+        Alert.alert('Insufficient Stock', `Only ${avail} ${product.unit} of ${product.name} available.`);
+        return;
+      }
       addItem(product);
     },
-    [addItem],
+    [addItem, cartItems],
   );
 
   const handleClearCartPrompt = useCallback(() => {
@@ -312,16 +327,26 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
 
   const displayedProducts = searchQuery.trim().length > 0 ? searchResults : frequentProducts;
 
-  const renderProductTile = useCallback(
-    ({ item }: { item: ProductWithStock }) => {
+  const horizontalColumns = useMemo(() => {
+    const cols: ProductWithStock[][] = [];
+    const rows = 4; // 4 stacked items per horizontal column
+    for (let i = 0; i < displayedProducts.length; i += rows) {
+      cols.push(displayedProducts.slice(i, i + rows));
+    }
+    return cols;
+  }, [displayedProducts]);
+
+  const renderSingleTile = useCallback(
+    (item: ProductWithStock, isHorizontal: boolean) => {
       const inCart = cartItems.find((c) => c.productId === item.id);
+      const isDiscrete = ['pc', 'pkt', 'box', 'bottle'].includes(item.unit);
       const qtyDisplay = inCart
-        ? inCart.unit === 'pc'
+        ? isDiscrete
           ? String(Math.round(inCart.qtyMilli / 1000))
           : (inCart.qtyMilli / 1000).toFixed(1)
         : null;
       const priceRupees = (item.price_paise / 100).toFixed(item.price_paise % 100 === 0 ? 0 : 2);
-      const stockUnits = (item.stock_milli / 1000).toFixed(item.unit === 'pc' ? 0 : 1);
+      const stockUnits = (item.stock_milli / 1000).toFixed(isDiscrete ? 0 : 1);
       const isOut = item.stock_milli <= 0;
       const isLow = item.stock_milli > 0 && item.stock_milli <= item.low_stock_milli;
       const dotColor = isOut
@@ -332,8 +357,13 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
 
       return (
         <TactilePressable
+          key={item.id}
           deformMode="card"
-          style={[styles.productTile, inCart && styles.productTileSelected]}
+          style={[
+            styles.productTile,
+            isHorizontal ? styles.productTileHorizontal : styles.productTileGrid,
+            inCart && styles.productTileSelected,
+          ]}
           onPress={() => handleSelectProduct(item)}
           onLongPress={() => {
             if (inCart) handleOpenWeightModal(inCart);
@@ -352,13 +382,13 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             ) : null}
           </View>
 
-          <Text style={styles.tileName} numberOfLines={2}>
+          <Text style={styles.tileName} numberOfLines={1} ellipsizeMode="tail">
             {item.name}
           </Text>
 
           <View style={styles.tileBottomRow}>
             <Text style={styles.tilePrice}>₹{priceRupees}</Text>
-            <Text style={[styles.tileStock, isOut && styles.tileStockOut]}>
+            <Text style={[styles.tileStock, isOut && styles.tileStockOut]} numberOfLines={1}>
               {stockUnits} {item.unit}
             </Text>
           </View>
@@ -440,7 +470,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
         </View>
       ) : null}
 
-      {/* Search Input Bar */}
+      {/* Search Input Bar & Layout Toggle */}
       <View style={styles.searchSection}>
         <View style={styles.searchInputContainer}>
           <Ionicons name="search" size={18} color={theme.colors.text.muted} style={{ marginRight: 8 }} />
@@ -464,19 +494,59 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
               <Text style={styles.clearSearchText}>Clear</Text>
             </TouchableOpacity>
           ) : null}
+
+          <TouchableOpacity
+            style={styles.viewToggleBtn}
+            onPress={() => setIsHorizontalScroll((prev) => !prev)}
+            accessibilityLabel="Toggle item sheet layout"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={isHorizontalScroll ? 'grid-outline' : 'swap-horizontal-outline'}
+              size={18}
+              color={theme.colors.brand.primary}
+            />
+          </TouchableOpacity>
         </View>
       </View>
 
-      {/* Quick-Tap 2-Column Product Tile Grid */}
+      {/* Quick-Tap Horizontally Scrollable Item Sheet / Grid */}
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.colors.brand.primary} />
         </View>
+      ) : isHorizontalScroll ? (
+        <FlatList
+          key="horizontal-sheet"
+          data={horizontalColumns}
+          keyExtractor={(_, index) => `col-${index}`}
+          horizontal={true}
+          showsHorizontalScrollIndicator={true}
+          contentContainerStyle={styles.horizontalContent}
+          renderItem={({ item: columnItems }) => (
+            <View style={styles.horizontalColumn}>
+              {columnItems.map((product: ProductWithStock) => renderSingleTile(product, true))}
+            </View>
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>
+                {searchQuery.trim() ? 'No matching items' : 'No products yet'}
+              </Text>
+              <Text style={styles.emptySubtitle}>
+                {searchQuery.trim()
+                  ? 'Try another product name or SKU.'
+                  : 'Add products in Stock to start billing at the counter.'}
+              </Text>
+            </View>
+          }
+        />
       ) : (
         <FlatList
+          key="grid-sheet"
           data={displayedProducts}
           keyExtractor={keyExtractor}
-          renderItem={renderProductTile}
+          renderItem={({ item }) => renderSingleTile(item, false)}
           numColumns={2}
           columnWrapperStyle={styles.gridRow}
           contentContainerStyle={styles.gridContent}
@@ -761,7 +831,12 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             {isSubmitting ? (
               <ActivityIndicator size="small" color={theme.colors.text.inverse} />
             ) : (
-              <Text style={styles.chargeBtnText}>
+              <Text
+                style={[
+                  styles.chargeBtnText,
+                  (cartItems.length === 0 || isSubmitting) && styles.chargeBtnTextDisabled,
+                ]}
+              >
                 {paymentMode === 'CREDIT' && !selectedCustomer ? 'Choose Customer' : 'Complete Sale'}
               </Text>
             )}
@@ -790,6 +865,13 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
       <MyBillsModal
         visible={showMyBills}
         onClose={() => setShowMyBills(false)}
+      />
+
+      {/* Post-Checkout Receipt Screen (§FE-42) */}
+      <ReceiptModal
+        visible={!!completedReceipt}
+        saleId={completedReceipt?.saleId ?? null}
+        onClose={() => setCompletedReceipt(null)}
       />
     </SafeAreaView>
   );
@@ -943,6 +1025,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  viewToggleBtn: {
+    marginLeft: 10,
+    paddingLeft: 10,
+    borderLeftWidth: 1,
+    borderLeftColor: theme.colors.surface.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  horizontalContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  horizontalColumn: {
+    marginRight: 8,
+    gap: 8,
+  },
   gridContent: {
     padding: 12,
     paddingBottom: 230,
@@ -952,15 +1050,20 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   productTile: {
-    flex: 1,
     backgroundColor: theme.colors.surface.card,
     borderRadius: theme.radii.card,
     borderCurve: 'continuous',
-    padding: 14,
-    minHeight: 112,
+    padding: 8,
+    height: 80,
     justifyContent: 'space-between',
     ...theme.hairlines.card,
     ...theme.shadows.card,
+  },
+  productTileHorizontal: {
+    width: 138,
+  },
+  productTileGrid: {
+    flex: 1,
   },
   productTileSelected: {
     borderColor: theme.colors.brand.primary,
@@ -971,7 +1074,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 4,
   },
   tileMetaLeft: {
     flexDirection: 'row',
@@ -991,26 +1094,28 @@ const styles = StyleSheet.create({
   qtyBadge: {
     backgroundColor: theme.colors.brand.primary,
     borderRadius: theme.radii.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
   },
   qtyBadgeText: {
     color: theme.colors.text.inverse,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   tileName: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: theme.colors.text.primary,
-    marginBottom: 8,
-    lineHeight: 19,
+    marginVertical: 2,
+    lineHeight: 17,
   },
   tileBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
+    marginTop: 4,
   },
   tilePrice: {
     fontSize: 16,
@@ -1022,6 +1127,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontVariant: ['tabular-nums'],
     color: theme.colors.text.muted,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   tileStockOut: {
     color: '#B91C1C',
@@ -1303,12 +1410,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chargeBtnDisabled: {
-    backgroundColor: theme.colors.surface.input,
+    backgroundColor: '#E2E8F0',
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
   },
   chargeBtnText: {
     color: theme.colors.text.inverse,
     fontSize: 14,
     fontWeight: '600',
+  },
+  chargeBtnTextDisabled: {
+    color: theme.colors.text.muted,
   },
   receiptSuccessBanner: {
     backgroundColor: theme.colors.brand.primaryLight,

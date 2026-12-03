@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,6 +15,7 @@ import {
 import { theme } from '../theme/tokens';
 import { useCustomers } from '../hooks/useCustomers';
 import { useCan } from '../hooks/useCan';
+import { groupDuplicateCustomersByPhone } from '../services/customer.service';
 import { CustomerCard } from '../components/customers/CustomerCard';
 import { CustomerFormModal } from '../components/customers/CustomerFormModal';
 import { CustomerLedgerScreen } from './CustomerLedgerScreen';
@@ -49,6 +50,12 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
   const [ledgerCustomer, setLedgerCustomer] = useState<CustomerWithBalance | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
+  const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+
+  const duplicateGroups = useMemo(
+    () => (canViewReports ? groupDuplicateCustomersByPhone(customers) : []),
+    [canViewReports, customers],
+  );
 
   const handleOpenCreate = useCallback(() => {
     setSelectedCustomer(null);
@@ -95,8 +102,8 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
       <CustomerCard
         customer={item}
         onEdit={canEditCustomer ? handleOpenEdit : undefined}
-        onPress={canSellCredit && canViewReports ? handleOpenLedger : undefined}
-        showBalance={canSellCredit}
+        onPress={canSellCredit || canViewReports ? handleOpenLedger : undefined}
+        showBalance={canSellCredit || canViewReports}
       />
     ),
     [canEditCustomer, canSellCredit, canViewReports, handleOpenEdit, handleOpenLedger],
@@ -175,6 +182,19 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
             </TouchableOpacity>
           ) : null}
         </View>
+        {canViewReports && duplicateGroups.length > 0 ? (
+          <TouchableOpacity
+            style={[styles.dupToggleBtn, showDuplicatesOnly && styles.dupToggleBtnActive]}
+            onPress={() => setShowDuplicatesOnly((v) => !v)}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.dupToggleText, showDuplicatesOnly && styles.dupToggleTextActive]}>
+              {showDuplicatesOnly
+                ? `Showing Duplicates (${duplicateGroups.length}) · Tap for All`
+                : `Possible Duplicates (${duplicateGroups.length} phone${duplicateGroups.length === 1 ? '' : 's'})`}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* Error Banner */}
@@ -190,6 +210,28 @@ export function CustomerListScreen({ onBack }: CustomerListScreenProps) {
           <ActivityIndicator size="large" color={theme.colors.brand.primary} />
           <Text style={styles.loadingText}>Loading customers...</Text>
         </View>
+      ) : showDuplicatesOnly && canViewReports ? (
+        <FlatList
+          data={duplicateGroups}
+          keyExtractor={(item) => item.phone}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item: group }) => (
+            <View style={styles.dupGroupBox}>
+              <Text style={styles.dupGroupHeader}>
+                Phone: {group.phone} ({group.customers.length} matches)
+              </Text>
+              {group.customers.map((c) => (
+                <CustomerCard
+                  key={c.id}
+                  customer={c}
+                  showBalance={canSellCredit}
+                  onPress={handleOpenLedger}
+                  onEdit={canEditCustomer ? handleOpenEdit : undefined}
+                />
+              ))}
+            </View>
+          )}
+        />
       ) : (
         <FlatList
           data={customers}
@@ -297,6 +339,38 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     color: theme.colors.text.primary,
+  },
+  dupToggleBtn: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  dupToggleBtnActive: {
+    backgroundColor: theme.colors.brand.primary,
+    borderColor: theme.colors.brand.primary,
+  },
+  dupToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  dupToggleTextActive: {
+    color: '#FFFFFF',
+  },
+  dupGroupBox: {
+    marginBottom: 14,
+  },
+  dupGroupHeader: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400E',
+    marginBottom: 6,
+    marginLeft: 4,
   },
   headerTitleGroup: {
     flex: 1,

@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   Alert,
   SafeAreaView,
+  Platform,
+  StatusBar,
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
@@ -65,8 +67,8 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
       const salesRows = await db.sales.getPendingReviews(currentUserId, 50);
       setSales(salesRows);
 
-      // 2. Pending Expenses
-      const expenseRows = await db.expenses.list({ limit: 30 });
+      // 2. Pending Expenses (unreviewed)
+      const expenseRows = await db.expenses.getPendingReviews(30);
       setExpenses(expenseRows);
     } catch {
       setSales([]);
@@ -121,6 +123,22 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
       runSyncCycle().catch(() => {});
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to verify sale.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Verify or reject single expense
+  const handleReviewExpense = async (expenseId: string, decision: 'APPROVED' | 'REJECTED') => {
+    setIsSubmitting(true);
+    try {
+      const db = await getDatabase();
+      const reviewerId = user?.id || 'owner';
+      await db.expenses.reviewExpense(expenseId, decision, reviewerId);
+      await loadPendingItems();
+      runSyncCycle().catch(() => {});
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to review expense.');
     } finally {
       setIsSubmitting(false);
     }
@@ -295,6 +313,23 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
                   Note: {item.note}
                 </Text>
               ) : null}
+
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.verifyBtn}
+                  onPress={() => handleReviewExpense(item.id, 'APPROVED')}
+                  disabled={isSubmitting}
+                >
+                  <Text style={styles.verifyBtnText}>Verify</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.voidBtn}
+                  onPress={() => handleReviewExpense(item.id, 'REJECTED')}
+                  disabled={isSubmitting}
+                >
+                  <Text style={styles.voidBtnText}>Reject</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
         />
@@ -352,7 +387,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 10 : 38) : theme.spacing.sm,
+    paddingBottom: theme.spacing.sm,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.border.subtle,

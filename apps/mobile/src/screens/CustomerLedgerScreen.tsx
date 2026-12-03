@@ -11,12 +11,20 @@ import {
   StatusBar,
   RefreshControl,
 } from 'react-native';
+import { formatMoney, formatQty, formatDateTimeIst } from '@kirana/shared';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { LedgerService, type LedgerEntryWithRunningBalance } from '../services/ledger.service';
 import { RecordPaymentModal } from '../components/ledger/RecordPaymentModal';
-import { Ionicons } from '@expo/vector-icons';
+import { ReceiptModal } from '../components/pos/ReceiptModal';
+import { useCan } from '../hooks/useCan';
+import { useSessionStore } from '../store/session.store';
 import type { CustomerWithBalance } from '../db/repositories/interfaces/customer.interface';
+import type {
+  BillsListRow,
+  CustomerPurchaseSummary,
+  CustomerTopProductRow,
+} from '../db/repositories/interfaces/sale.interface';
 
 interface CustomerLedgerScreenProps {
   customer: CustomerWithBalance;
@@ -24,35 +32,65 @@ interface CustomerLedgerScreenProps {
   onBalanceUpdated?: (newBalancePaise: number) => void;
 }
 
+type DetailTab = 'UDHAAR' | 'BILLS' | 'ITEMS';
+const BILLS_PAGE_SIZE = 30;
+
+/**
+ * Customer Detail, Purchase History & Udhaar Screen (§FE-09, §FE-45, v3.1 §6.2–§6.3).
+ * Owner sees summary, Udhaar ledger, keyset-paged bills, and top 10 items bought.
+ * Salesman sees header, last visit only, and his own bills (zero totals or sums).
+ */
 export function CustomerLedgerScreen({
   customer: initialCustomer,
   onBack,
   onBalanceUpdated,
 }: CustomerLedgerScreenProps) {
+  const canViewReports = useCan('view_reports');
+  const user = useSessionStore((state) => state.user);
+
   const [customer, setCustomer] = useState<CustomerWithBalance>(initialCustomer);
+  const [activeTab, setActiveTab] = useState<DetailTab>(canViewReports ? 'UDHAAR' : 'BILLS');
   const [entries, setEntries] = useState<LedgerEntryWithRunningBalance[]>([]);
+  const [summary, setSummary] = useState<CustomerPurchaseSummary | null>(null);
+  const [topProducts, setTopProducts] = useState<CustomerTopProductRow[]>([]);
+  const [bills, setBills] = useState<BillsListRow[]>([]);
+  const [hasMoreBills, setHasMoreBills] = useState(false);
+  const [loadingMoreBills, setLoadingMoreBills] = useState(false);
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
 
-  const loadLedger = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     try {
       const db = await getDatabase();
       const ledgerService = new LedgerService(db);
 
-      const [updatedBalance, ledgerEntries] = await Promise.all([
-        ledgerService.getCustomerBalancePaise(customer.id),
-        ledgerService.getCustomerLedgerWithRunningBalance(customer.id),
+      const [purchaseSummary, billPage] = await Promise.all([
+        db.sales.getCustomerPurchaseSummary(customer.id, canViewReports ? undefined : user?.id),
+        db.sales.queryBillsPage({
+          customerId: customer.id,
+          createdBy: canViewReports ? undefined : user?.id,
+          includeFlagCount: canViewReports,
+          limit: BILLS_PAGE_SIZE,
+        }),
       ]);
 
-      setCustomer((prev) => ({
-        ...prev,
-        owed_paise: updatedBalance,
-      }));
-      setEntries(ledgerEntries);
+      setSummary(purchaseSummary);
+      setBills(billPage);
+      setHasMoreBills(billPage.length === BILLS_PAGE_SIZE);
 
-      if (onBalanceUpdated) {
-        onBalanceUpdated(updatedBalance);
+      if (canViewReports) {
+        const [updatedBalance, ledgerEntries, products] = await Promise.all([
+          ledgerService.getCustomerBalancePaise(customer.id),
+          ledgerService.getCustomerLedgerWithRunningBalance(customer.id),
+          db.sales.getCustomerTopProducts(customer.id, 10),
+        ]);
+        setCustomer((prev) => ({ ...prev, owed_paise: updatedBalance }));
+        setEntries(ledgerEntries);
+        setTopProducts(products);
+        onBalanceUpdated?.(updatedBalance);
       }
     } catch {
       // Handled silently
@@ -60,46 +98,51 @@ export function CustomerLedgerScreen({
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [customer.id, onBalanceUpdated]);
+  }, [customer.id, canViewReports, user?.id, onBalanceUpdated]);
 
   useEffect(() => {
-    loadLedger();
-  }, [loadLedger]);
+    loadAll();
+  }, [loadAll]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
-    await loadLedger();
-  }, [loadLedger]);
+    await loadAll();
+  }, [loadAll]);
+
+  const handleLoadMoreBills = useCallback(async () => {
+    if (loading || loadingMoreBills || !hasMoreBills || bills.length === 0) return;
+    setLoadingMoreBills(true);
+    try {
+      const db = await getDatabase();
+      const last = bills[bills.length - 1]!;
+      const next = await db.sales.queryBillsPage({
+        customerId: customer.id,
+        createdBy: canViewReports ? undefined : user?.id,
+        includeFlagCount: canViewReports,
+        cursor: { soldAt: last.sold_at, id: last.id },
+        limit: BILLS_PAGE_SIZE,
+      });
+      setBills((prev) => [...prev, ...next]);
+      setHasMoreBills(next.length === BILLS_PAGE_SIZE);
+    } finally {
+      setLoadingMoreBills(false);
+    }
+  }, [loading, loadingMoreBills, hasMoreBills, bills, customer.id, canViewReports, user?.id]);
 
   const handlePaymentSuccess = useCallback(
     (newBalancePaise: number) => {
-      setCustomer((prev) => ({
-        ...prev,
-        owed_paise: newBalancePaise,
-      }));
-      loadLedger();
+      setCustomer((prev) => ({ ...prev, owed_paise: newBalancePaise }));
+      loadAll();
     },
-    [loadLedger],
+    [loadAll],
   );
 
-  const balanceRupees = (customer.owed_paise / 100).toFixed(2);
   const isOwing = customer.owed_paise > 0;
+  const lastVisitText = summary?.last_at ? formatDateTimeIst(summary.last_at) : 'No visits yet';
 
   const renderLedgerItem = useCallback(
     ({ item }: { item: LedgerEntryWithRunningBalance }) => {
       const isCredit = item.delta_paise > 0;
-      const deltaRupees = (Math.abs(item.delta_paise) / 100).toFixed(2);
-      const runningRupees = (item.runningBalancePaise / 100).toFixed(2);
-      const dateStr = new Date(item.at).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-      const timeStr = new Date(item.at).toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
       return (
         <View style={styles.entryCard}>
           <View style={styles.entryLeft}>
@@ -132,11 +175,7 @@ export function CustomerLedgerScreen({
                       : 'Settlement'}
               </Text>
             </View>
-
-            <Text style={styles.entryTimestamp}>
-              {dateStr} · {timeStr}
-            </Text>
-
+            <Text style={styles.entryTimestamp}>{formatDateTimeIst(item.at)}</Text>
             {item.ref_id ? (
               <Text style={styles.entryRef} numberOfLines={1}>
                 Ref: {item.ref_id}
@@ -145,26 +184,16 @@ export function CustomerLedgerScreen({
           </View>
 
           <View style={styles.entryRight}>
-            <Text
-              style={[
-                styles.entryDelta,
-                isCredit ? styles.entryDeltaDebit : styles.entryDeltaCredit,
-              ]}
-            >
-              {isCredit ? `+₹${deltaRupees}` : `-₹${deltaRupees}`}
+            <Text style={[styles.entryDelta, isCredit ? styles.entryDeltaDebit : styles.entryDeltaCredit]}>
+              {isCredit ? `+${formatMoney(item.delta_paise)}` : `-${formatMoney(Math.abs(item.delta_paise))}`}
             </Text>
-
-            <Text style={styles.runningBalanceText}>
-              Bal: ₹{runningRupees}
-            </Text>
+            <Text style={styles.runningBalanceText}>Bal: {formatMoney(item.runningBalancePaise)}</Text>
           </View>
         </View>
       );
     },
     [],
   );
-
-  const keyExtractor = useCallback((item: LedgerEntryWithRunningBalance) => item.id, []);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -175,63 +204,90 @@ export function CustomerLedgerScreen({
           style={styles.backButton}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Ionicons name="arrow-back" size={18} color={theme.colors.text.primary} style={{ marginRight: 4 }} />
-          <Text style={styles.backButtonText}>Back</Text>
+          <Text style={styles.backButtonText}>‹ Back</Text>
         </TouchableOpacity>
 
         <View style={styles.headerTitleGroup}>
           <Text style={styles.headerTitle} numberOfLines={1}>
             {customer.name}
           </Text>
-          <Text style={styles.headerSubtitle}>
-            {customer.phone || 'No phone'} · Udhaar Khata
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
+            {customer.phone || 'No phone'}
+            {customer.customer_no ? ` · ${customer.customer_no}` : ''}
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.recordPaymentBtnSmall}
-          onPress={() => setPaymentModalVisible(true)}
-          activeOpacity={0.85}
-        >
-          <Ionicons name="wallet-outline" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
-          <Text style={styles.recordPaymentBtnSmallText}>Payment</Text>
-        </TouchableOpacity>
+        {canViewReports ? (
+          <TouchableOpacity
+            style={styles.recordPaymentBtnSmall}
+            onPress={() => setPaymentModalVisible(true)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.recordPaymentBtnSmallText}>Receive</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      {/* Prominent Balance Banner */}
-      <View style={[styles.balanceCard, isOwing ? styles.balanceCardOwing : styles.balanceCardSettled]}>
-        <View>
-          <Text style={[styles.balanceLabel, isOwing ? styles.balanceLabelOwing : styles.balanceLabelSettled]}>
-            {isOwing ? 'TOTAL OUTSTANDING UDHAAR' : 'ACCOUNT STATUS'}
-          </Text>
-          <Text style={[styles.balanceAmount, isOwing ? styles.balanceAmountOwing : styles.balanceAmountSettled]}>
-            ₹{balanceRupees}
-          </Text>
+      {/* Role-aware Summary (§6.2) */}
+      {canViewReports ? (
+        <View style={[styles.balanceCard, isOwing ? styles.balanceCardOwing : styles.balanceCardSettled]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.balanceLabel, isOwing ? styles.balanceLabelOwing : styles.balanceLabelSettled]}>
+              {isOwing ? 'OUTSTANDING UDHAAR' : 'UDHAAR SETTLED'}
+            </Text>
+            <Text style={[styles.balanceAmount, isOwing ? styles.balanceAmountOwing : styles.balanceAmountSettled]}>
+              {formatMoney(customer.owed_paise)}
+            </Text>
+            <Text style={styles.summaryMetaText}>
+              {summary?.bills ?? 0} bills · Lifetime {formatMoney(summary?.total_paise ?? 0)} · Avg{' '}
+              {formatMoney(summary?.avg_bill_paise ?? 0)}
+            </Text>
+            <Text style={styles.summaryMetaText}>Last visit: {lastVisitText}</Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.recordPaymentActionBtn, !isOwing && styles.recordPaymentActionBtnSettled]}
+            onPress={() => setPaymentModalVisible(true)}
+            activeOpacity={0.88}
+          >
+            <Text style={styles.recordPaymentActionBtnText}>Receive</Text>
+          </TouchableOpacity>
         </View>
+      ) : (
+        <View style={styles.salesmanVisitCard}>
+          <Text style={styles.salesmanVisitLabel}>LAST VISIT</Text>
+          <Text style={styles.salesmanVisitValue}>{lastVisitText}</Text>
+        </View>
+      )}
 
-        <TouchableOpacity
-          style={[styles.recordPaymentActionBtn, !isOwing && styles.recordPaymentActionBtnSettled]}
-          onPress={() => setPaymentModalVisible(true)}
-          activeOpacity={0.88}
-        >
-          <Text style={styles.recordPaymentActionBtnText}>Record Payment</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Ledger Transaction History Section */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>TRANSACTION TIMELINE</Text>
-        <Text style={styles.entryCountText}>{entries.length} entries</Text>
-      </View>
+      {/* Tabs */}
+      {canViewReports ? (
+        <View style={styles.tabsRow}>
+          {(['UDHAAR', 'BILLS', 'ITEMS'] as const).map((tab) => {
+            const active = activeTab === tab;
+            return (
+              <TouchableOpacity
+                key={tab}
+                style={[styles.tabPill, active && styles.tabPillActive]}
+                onPress={() => setActiveTab(tab)}
+              >
+                <Text style={[styles.tabPillText, active && styles.tabPillTextActive]}>
+                  {tab === 'UDHAAR' ? 'Udhaar' : tab === 'BILLS' ? 'Bills' : 'Items Bought'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
 
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.colors.brand.primary} />
         </View>
-      ) : (
+      ) : activeTab === 'UDHAAR' && canViewReports ? (
         <FlatList
           data={entries}
-          keyExtractor={keyExtractor}
+          keyExtractor={(item) => item.id}
           renderItem={renderLedgerItem}
           contentContainerStyle={styles.listContent}
           refreshControl={
@@ -245,19 +301,89 @@ export function CustomerLedgerScreen({
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>No Transactions Recorded</Text>
               <Text style={styles.emptySubtitle}>
-                Transactions will appear here when credit sales or payments are recorded for {customer.name}.
+                Credit sales and payments for {customer.name} will appear here.
               </Text>
+            </View>
+          }
+        />
+      ) : activeTab === 'ITEMS' && canViewReports ? (
+        <FlatList
+          data={topProducts}
+          keyExtractor={(item) => item.product_id}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item, index }) => (
+            <View style={styles.entryCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.billNoText}>
+                  #{index + 1} · {item.name}
+                </Text>
+              </View>
+              <Text style={styles.topQtyText}>{formatQty(item.qty_milli, item.unit)}</Text>
+            </View>
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>No Items Purchased Yet</Text>
+              <Text style={styles.emptySubtitle}>Top items bought by {customer.name} will appear here.</Text>
+            </View>
+          }
+        />
+      ) : (
+        <FlatList
+          data={bills}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          onEndReached={handleLoadMoreBills}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMoreBills ? (
+              <ActivityIndicator style={{ marginVertical: 12 }} color={theme.colors.brand.primary} />
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={styles.entryCard}
+              onPress={() => setSelectedSaleId(item.id)}
+              activeOpacity={0.75}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.billNoText}>
+                  {item.bill_no || `#${item.id.slice(0, 8).toUpperCase()}`}
+                </Text>
+                <Text style={styles.entryTimestamp}>
+                  {formatDateTimeIst(item.sold_at)} · {item.payment}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.billAmountText}>{formatMoney(item.total_paise)}</Text>
+                {item.decision === 'VOIDED' ? (
+                  <Text style={styles.voidedTag}>Cancelled</Text>
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>No Bills Found</Text>
+              <Text style={styles.emptySubtitle}>Bills for {customer.name} will appear here.</Text>
             </View>
           }
         />
       )}
 
-      {/* Record Payment Modal */}
-      <RecordPaymentModal
-        visible={paymentModalVisible}
-        customer={customer}
-        onClose={() => setPaymentModalVisible(false)}
-        onSuccess={handlePaymentSuccess}
+      {canViewReports ? (
+        <RecordPaymentModal
+          visible={paymentModalVisible}
+          customer={customer}
+          onClose={() => setPaymentModalVisible(false)}
+          onSuccess={handlePaymentSuccess}
+        />
+      ) : null}
+
+      <ReceiptModal
+        visible={!!selectedSaleId}
+        saleId={selectedSaleId}
+        onClose={() => setSelectedSaleId(null)}
       />
     </SafeAreaView>
   );
@@ -272,66 +398,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ? StatusBar.currentHeight + 10 : 38) : 14,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : 16,
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: theme.colors.border.subtle,
   },
   backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingVertical: 4,
+    paddingRight: 10,
   },
   backButtonText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: theme.colors.text.primary,
+    fontSize: 16,
+    fontWeight: '600',
+    color: theme.colors.brand.primary,
   },
   headerTitleGroup: {
     flex: 1,
-    marginRight: 8,
+    alignItems: 'center',
   },
   headerTitle: {
-    fontFamily: theme.typography.fontFamily.bold,
     fontSize: 17,
     fontWeight: '700',
     color: theme.colors.text.primary,
   },
   headerSubtitle: {
     fontSize: 12,
-    color: theme.colors.text.secondary,
-    marginTop: 1,
+    color: theme.colors.text.muted,
+    marginTop: 2,
   },
   recordPaymentBtnSmall: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: theme.colors.brand.primary,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: theme.radii.md,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
   recordPaymentBtnSmallText: {
+    color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '600',
-    color: theme.colors.text.inverse,
+    fontWeight: '700',
   },
   balanceCard: {
-    margin: 16,
-    padding: 16,
-    borderRadius: theme.radii.card,
+    margin: theme.spacing.md,
+    padding: theme.spacing.md,
+    borderRadius: 16,
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     borderWidth: 1,
-    ...theme.shadows.card,
   },
   balanceCardOwing: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
   },
   balanceCardSettled: {
     backgroundColor: '#ECFDF5',
@@ -340,55 +459,88 @@ const styles = StyleSheet.create({
   balanceLabel: {
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
+    marginBottom: 4,
   },
   balanceLabelOwing: {
-    color: '#991B1B',
+    color: '#B45309',
   },
   balanceLabelSettled: {
-    color: '#065F46',
+    color: '#047857',
   },
   balanceAmount: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
-    marginTop: 4,
   },
   balanceAmountOwing: {
-    color: '#991B1B',
+    color: '#B91C1C',
   },
   balanceAmountSettled: {
     color: '#065F46',
   },
+  summaryMetaText: {
+    fontSize: 11,
+    color: theme.colors.text.secondary,
+    marginTop: 3,
+  },
   recordPaymentActionBtn: {
     backgroundColor: theme.colors.brand.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: theme.radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginLeft: 10,
   },
   recordPaymentActionBtnSettled: {
-    backgroundColor: theme.colors.brand.primaryDark,
+    backgroundColor: '#059669',
   },
   recordPaymentActionBtnText: {
-    color: theme.colors.text.inverse,
+    color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '700',
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 8,
+  salesmanVisitCard: {
+    margin: theme.spacing.md,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  sectionTitle: {
+  salesmanVisitLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: theme.colors.text.secondary,
-    letterSpacing: 0.5,
-  },
-  entryCountText: {
-    fontSize: 11,
     color: theme.colors.text.muted,
+    letterSpacing: 0.6,
+  },
+  salesmanVisitValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    marginTop: 4,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    paddingHorizontal: theme.spacing.md,
+    gap: 8,
+    marginBottom: 8,
+  },
+  tabPill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+  },
+  tabPillActive: {
+    backgroundColor: theme.colors.brand.primary,
+  },
+  tabPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text.secondary,
+  },
+  tabPillTextActive: {
+    color: '#FFFFFF',
   },
   loadingContainer: {
     flex: 1,
@@ -396,30 +548,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: theme.spacing.md,
     paddingBottom: 100,
   },
   entryCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: theme.radii.md,
+    borderRadius: 14,
     padding: 14,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    marginBottom: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border.subtle,
   },
   entryLeft: {
     flex: 1,
-    marginRight: 12,
+    paddingRight: 12,
   },
   reasonBadge: {
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 4,
-    marginBottom: 4,
+    borderRadius: 8,
+    marginBottom: 6,
   },
   reasonBadgePayment: {
     backgroundColor: '#ECFDF5',
@@ -428,24 +580,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
   },
   reasonBadgeOpening: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFFBEB',
   },
   reasonBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
   },
   reasonTextPayment: {
-    color: '#047857',
+    color: '#059669',
   },
   reasonTextSale: {
-    color: '#B91C1C',
+    color: '#DC2626',
   },
   reasonTextOpening: {
-    color: '#1E40AF',
+    color: '#D97706',
   },
   entryTimestamp: {
-    fontSize: 11,
+    fontSize: 12,
     color: theme.colors.text.muted,
+    marginTop: 2,
   },
   entryRef: {
     fontSize: 11,
@@ -457,8 +610,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   entryDelta: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
   entryDeltaDebit: {
     color: '#DC2626',
@@ -468,26 +621,45 @@ const styles = StyleSheet.create({
   },
   runningBalanceText: {
     fontSize: 11,
-    color: theme.colors.text.secondary,
+    color: theme.colors.text.muted,
     marginTop: 3,
-    fontWeight: '600',
+  },
+  billNoText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  billAmountText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: theme.colors.brand.primary,
+  },
+  voidedTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#DC2626',
+    marginTop: 2,
+  },
+  topQtyText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.brand.primary,
   },
   emptyContainer: {
+    paddingTop: 48,
+    paddingHorizontal: 32,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 56,
-    paddingHorizontal: 24,
   },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: theme.colors.text.primary,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   emptySubtitle: {
     fontSize: 13,
     color: theme.colors.text.secondary,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 19,
   },
 });

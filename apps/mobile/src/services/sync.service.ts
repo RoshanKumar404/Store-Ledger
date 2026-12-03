@@ -7,6 +7,29 @@ import { authenticatedFetch } from '../api/auth.api';
 let activeEngine: SyncEngine | null = null;
 const syncListeners = new Set<() => void>();
 
+export interface SyncRunLog {
+  at: number;
+  ok: boolean;
+  pushed: number;
+  pulled: number;
+  rejected: number;
+  error?: string;
+}
+
+const MAX_SYNC_RUN_LOGS = 50;
+const recentSyncRuns: SyncRunLog[] = [];
+
+export function recordSyncRun(entry: SyncRunLog): void {
+  recentSyncRuns.unshift(entry);
+  if (recentSyncRuns.length > MAX_SYNC_RUN_LOGS) {
+    recentSyncRuns.length = MAX_SYNC_RUN_LOGS;
+  }
+}
+
+export function getRecentSyncRuns(): SyncRunLog[] {
+  return [...recentSyncRuns];
+}
+
 export function resetSyncEngine(): void {
   activeEngine = null;
 }
@@ -95,11 +118,55 @@ async function getOrCreateEngine(): Promise<SyncEngine> {
   return activeEngine;
 }
 
+export function formatSyncReason(reason: string | null, payload?: any): string {
+  switch (reason) {
+    case 'BILL_NO_TAKEN': {
+      const billNo = payload?.sale?.bill_no || payload?.bill_no;
+      return billNo
+        ? `Needs attention: Bill ${billNo} number already used on server`
+        : 'Needs attention: Bill number already used on server';
+    }
+    case 'CUSTOMER_NO_TAKEN': {
+      const custNo = payload?.customer_no;
+      return custNo
+        ? `Needs attention: Customer ${custNo} code already used on server`
+        : 'Needs attention: Customer code already used on server';
+    }
+    case 'FORBIDDEN':
+      return 'Not allowed for your role';
+    case 'INVALID_TRANSITION':
+      return 'Action no longer valid (already reviewed or voided)';
+    case 'NOT_FOUND_IN_SHOP':
+      return 'Record not found in shop on server';
+    case 'TOTAL_MISMATCH':
+      return 'Bill total mismatch — verify or discard';
+    case 'OP_ID_REUSE':
+      return 'Duplicate operation ID conflict';
+    case 'ACCOUNT_DISABLED':
+      return 'Account disabled by shop owner';
+    case 'VALIDATION':
+    case 'CONSTRAINT':
+      return 'Invalid or conflicting data';
+    default:
+      return reason || 'Sync rejected by server';
+  }
+}
+
 /**
  * Triggers a single bidirectional sync cycle and updates Zustand sync state.
  */
 export async function runSyncCycle(): Promise<SyncCycleResult> {
   const store = useSessionStore.getState();
+  if (store.upgradeRequired) {
+    return {
+      pushed: 0,
+      pulled: 0,
+      rejected: 0,
+      ok: false,
+      upgradeRequired: true,
+      error: 'Protocol upgrade required',
+    };
+  }
   if (!store.isAuthenticated || !store.accessToken) {
     return { pushed: 0, pulled: 0, rejected: 0, ok: false, error: 'Not authenticated' };
   }
@@ -112,8 +179,29 @@ export async function runSyncCycle(): Promise<SyncCycleResult> {
   const result = await engine.syncOnce();
   const pendingAfter = await db.outbox.getPendingCount();
 
+  recordSyncRun({
+    at: Date.now(),
+    ok: result.ok,
+    pushed: result.pushed,
+    pulled: result.pulled,
+    rejected: result.rejected,
+    error: result.error,
+  });
+
+  if (result.upgradeRequired) {
+    store.setUpgradeRequired(true);
+    store.setSyncStatus('NEEDS_ATTENTION', pendingAfter);
+    return result;
+  }
+
   if (result.ok) {
     store.setOnlineStatus(true);
+    if (result.conflicts && result.conflicts.length > 0) {
+      const now = Date.now();
+      store.addConflictNotices(
+        result.conflicts.map((c) => ({ ...c, at: now })),
+      );
+    }
     store.setSyncStatus(
       result.rejected > 0 ? 'NEEDS_ATTENTION' : pendingAfter > 0 ? 'WAITING' : 'ALL_SAVED',
       pendingAfter,
@@ -126,4 +214,56 @@ export async function runSyncCycle(): Promise<SyncCycleResult> {
   }
 
   return result;
+}
+
+let inFlightSync: Promise<SyncCycleResult> | null = null;
+let rerunPending = false;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Single entry point for all sync triggers (§FE-14).
+ * Collapses overlapping triggers to one active run plus at most one re-run.
+ * shortcut: uses AppState + 5m timer + 2s write debounce; add NetInfo/expo-background-fetch if native rebuild is scheduled.
+ */
+export function requestSync(
+  _reason: string,
+  options: { debounceMs?: number; runner?: () => Promise<SyncCycleResult> } = {},
+): Promise<SyncCycleResult> {
+  const runner = options.runner ?? runSyncCycle;
+  const debounceMs = options.debounceMs ?? 0;
+
+  if (debounceMs > 0) {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    return new Promise((resolve) => {
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        requestSync(_reason, { runner }).then(resolve);
+      }, debounceMs);
+    });
+  }
+
+  if (inFlightSync) {
+    rerunPending = true;
+    return inFlightSync;
+  }
+
+  inFlightSync = (async () => {
+    let lastResult = await runner();
+    while (rerunPending) {
+      rerunPending = false;
+      lastResult = await runner();
+    }
+    return lastResult;
+  })().finally(() => {
+    inFlightSync = null;
+  });
+
+  return inFlightSync;
+}
+
+export function resetSyncScheduler(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = null;
+  rerunPending = false;
+  inFlightSync = null;
 }

@@ -10,6 +10,8 @@ export interface SyncHealthReport {
   pendingCount: number;
   pendingOps: OutboxRow[];
   serverUrl: string;
+  productNames: Record<string, { name: string; unit: string }>;
+  customerNames: Record<string, string>;
 }
 
 export interface LogoutValidationResult {
@@ -85,12 +87,23 @@ export class SettingsService {
    * Inspects local sync engine health for the hidden 5-tap diagnostic view.
    */
   async getSyncHealthReport(): Promise<SyncHealthReport> {
-    const [deviceId, cursor, pendingCount, pendingOps] = await Promise.all([
+    const [deviceId, cursor, pendingCount, pendingOps, products, customers] = await Promise.all([
       this.db.syncState.getDeviceId(),
       this.db.syncState.getCursor(),
       this.db.outbox.getPendingCount(),
-      this.db.outbox.getPendingOps(50),
+      this.db.outbox.getAllQueueOps(50),
+      this.db.products.findAllWithStock().catch(() => []),
+      this.db.customers.findAllWithBalance().catch(() => []),
     ]);
+
+    const productNames: Record<string, { name: string; unit: string }> = {};
+    for (const p of products) {
+      productNames[p.id] = { name: p.name, unit: p.unit };
+    }
+    const customerNames: Record<string, string> = {};
+    for (const c of customers) {
+      customerNames[c.id] = c.name;
+    }
 
     const serverUrl = useSessionStore.getState().serverUrl;
 
@@ -100,6 +113,8 @@ export class SettingsService {
       pendingCount,
       pendingOps,
       serverUrl,
+      productNames,
+      customerNames,
     };
   }
 }

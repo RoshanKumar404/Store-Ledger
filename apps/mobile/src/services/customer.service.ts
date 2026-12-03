@@ -21,6 +21,34 @@ export interface UpdateCustomerFields {
   phone?: string | null;
 }
 
+export interface DuplicateCustomerGroup {
+  phone: string;
+  customers: CustomerWithBalance[];
+}
+
+/**
+ * Groups non-deleted customers sharing an identical non-empty phone (§FE-48).
+ */
+export function groupDuplicateCustomersByPhone(
+  customers: CustomerWithBalance[],
+): DuplicateCustomerGroup[] {
+  const byPhone = new Map<string, CustomerWithBalance[]>();
+  for (const c of customers) {
+    const phone = c.phone?.trim();
+    if (!phone) continue;
+    const list = byPhone.get(phone);
+    if (list) list.push(c);
+    else byPhone.set(phone, [c]);
+  }
+  const groups: DuplicateCustomerGroup[] = [];
+  for (const [phone, list] of byPhone.entries()) {
+    if (list.length >= 2) {
+      groups.push({ phone, customers: list });
+    }
+  }
+  return groups;
+}
+
 /**
  * CustomerService
  *
@@ -45,17 +73,24 @@ export class CustomerService {
     const id = generateUuid();
     const opId = generateUuid();
 
-    // 1. Validate payload against shared contract schema
-    const payload: CustomerCreatePayload = CustomerCreatePayloadSchema.parse({
-      id,
-      name: input.name.trim(),
-      phone: input.phone?.trim() || null,
-    });
-
-    // 2. Commit local customer record and outbox queue atomically in an exclusive transaction
+    // 1. Commit local customer record, atomic customer_no allocation, and outbox queue in an exclusive transaction (§FE-40)
     await this.db.withExclusiveTransaction(async (txDb) => {
+      const deviceCode = await txDb.syncState.getDeviceCode();
+      const seqStr = await txDb.syncState.get('customer_seq');
+      const nextSeq = (parseInt(seqStr ?? '0', 10) || 0) + 1;
+      const customerNo = `${deviceCode}-C${String(nextSeq).padStart(4, '0')}`;
+      await txDb.syncState.set('customer_seq', String(nextSeq));
+
+      const payload: CustomerCreatePayload = CustomerCreatePayloadSchema.parse({
+        id,
+        customer_no: customerNo,
+        name: input.name.trim(),
+        phone: input.phone?.trim() || null,
+      });
+
       await txDb.customers.upsert({
         id: payload.id,
+        customer_no: customerNo,
         name: payload.name,
         phone: payload.phone,
       });
