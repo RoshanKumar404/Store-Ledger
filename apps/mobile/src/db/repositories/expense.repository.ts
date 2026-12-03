@@ -131,6 +131,61 @@ export class ExpenseRepository implements IExpenseRepository {
     return await this.driver.getAllAsync<ExpenseRecord>(sql, params);
   }
 
+  async getPendingReviews(limit = 30): Promise<ExpenseRecord[]> {
+    return await this.driver.getAllAsync<ExpenseRecord>(
+      `SELECT e.*
+       FROM expense e
+       LEFT JOIN expense_review er ON er.expense_id = e.id
+       WHERE e.deleted_at IS NULL AND er.expense_id IS NULL
+       ORDER BY e.created_at DESC
+       LIMIT ?;`,
+      [limit],
+    );
+  }
+
+  async reviewExpense(
+    expenseId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    reviewerId: string,
+    note?: string,
+  ): Promise<void> {
+    const now = Date.now();
+    const opId = generateUuid();
+    await this.driver.withExclusiveTransaction(async (tx) => {
+      await tx.runAsync(
+        `INSERT INTO expense_review (expense_id, decision, reviewed_by, reviewed_at, note)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(expense_id) DO UPDATE SET
+           decision = excluded.decision,
+           reviewed_by = excluded.reviewed_by,
+           reviewed_at = excluded.reviewed_at,
+           note = excluded.note;`,
+        [expenseId, decision, reviewerId, now, note ?? null],
+      );
+
+      if (decision === 'REJECTED') {
+        await tx.runAsync(
+          `UPDATE expense SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;`,
+          [now, now, expenseId],
+        );
+      }
+
+      await tx.runAsync(
+        `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
+         VALUES (?, 'EXPENSE_REVIEW', ?, 'PENDING', 0, 0);`,
+        [
+          opId,
+          JSON.stringify({
+            expense_id: expenseId,
+            decision,
+            reviewed_at: now,
+            note: note ?? null,
+          }),
+        ],
+      );
+    });
+  }
+
   async getTotalExpensesPaise(startDate: number, endDate: number): Promise<number> {
     const row = await this.driver.getFirstAsync<{ total: number | null }>(
       `SELECT SUM(amount_paise) as total FROM expense WHERE deleted_at IS NULL AND created_at >= ? AND created_at <= ?;`,

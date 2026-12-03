@@ -1,7 +1,7 @@
 export interface ProductRow {
   id: string;
   name: string;
-  unit: 'pc' | 'kg' | 'l';
+  unit: string;
   price_paise: number;
   low_stock_milli: number;
   barcode: string | null;
@@ -15,7 +15,7 @@ export interface ProductWithStock extends ProductRow {
 export interface ProductInput {
   id: string;
   name: string;
-  unit: 'pc' | 'kg' | 'l';
+  unit: string;
   price_paise: number;
   low_stock_milli?: number;
   barcode?: string | null;

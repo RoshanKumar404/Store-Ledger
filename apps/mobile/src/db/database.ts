@@ -181,8 +181,8 @@ export class AppDatabase {
         switch (change.entity) {
           case 'product':
             await tx.runAsync(
-              `INSERT INTO product (id, name, unit, price_paise, low_stock_milli, barcode, deleted_at, updated_seq)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+              `INSERT INTO product (id, name, unit, price_paise, low_stock_milli, barcode, deleted_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  unit = excluded.unit,
@@ -204,14 +204,16 @@ export class AppDatabase {
 
           case 'customer':
             await tx.runAsync(
-              `INSERT INTO customer (id, name, phone, deleted_at, updated_seq)
-               VALUES (?, ?, ?, ?, 1)
+              `INSERT INTO customer (id, customer_no, name, phone, deleted_at)
+               VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
+                 customer_no = COALESCE(excluded.customer_no, customer.customer_no),
                  name = excluded.name,
                  phone = excluded.phone,
                  deleted_at = excluded.deleted_at;`,
               [
                 String(r.id),
+                r.customer_no ? String(r.customer_no) : null,
                 String(r.name),
                 r.phone ? String(r.phone) : null,
                 r.deleted_at ? toEpochMs(r.deleted_at) : null,
@@ -221,10 +223,11 @@ export class AppDatabase {
 
           case 'sale':
             await tx.runAsync(
-              `INSERT OR IGNORE INTO sale (id, customer_id, created_by, total_paise, payment, sold_at)
-               VALUES (?, ?, ?, ?, ?, ?);`,
+              `INSERT OR IGNORE INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?);`,
               [
                 String(r.id),
+                r.bill_no ? String(r.bill_no) : null,
                 r.customer_id ? String(r.customer_id) : null,
                 String(r.created_by),
                 Number(r.total_paise),
@@ -464,9 +467,56 @@ export class AppDatabase {
               );
             }
             break;
+
+          case 'shop_profile':
+            await tx.runAsync(
+              `INSERT INTO shop_profile (id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 address = excluded.address,
+                 phone = excluded.phone,
+                 gstin = excluded.gstin,
+                 bill_footer = excluded.bill_footer,
+                 bill_show_staff = excluded.bill_show_staff,
+                 bill_width = excluded.bill_width;`,
+              [
+                String(r.id),
+                String(r.name),
+                r.address ? String(r.address) : null,
+                r.phone ? String(r.phone) : null,
+                r.gstin ? String(r.gstin) : null,
+                r.bill_footer ? String(r.bill_footer) : null,
+                r.bill_show_staff ? 1 : 0,
+                r.bill_width ? String(r.bill_width) : 'MM80',
+              ],
+            );
+            break;
+
+          case 'user_directory':
+            await tx.runAsync(
+              `INSERT INTO user_directory (id, name, display_name, role, active)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 display_name = excluded.display_name,
+                 role = excluded.role,
+                 active = excluded.active;`,
+              [
+                String(r.id),
+                r.name ? String(r.name) : null,
+                r.display_name ? String(r.display_name) : null,
+                String(r.role ?? 'SALESMAN'),
+                r.active === false ? 0 : 1,
+              ],
+            );
+            break;
         }
       }
     });
+
+    // Repair bill_seq / customer_seq from highest own-device numbers pulled (§FE-40)
+    await this.syncState.repairCountersFromPulled().catch(() => {});
   }
 
   /**

@@ -1,7 +1,12 @@
 import type { ISqliteDriver } from '../drivers/driver.interface';
+import { toLikeInfix } from '../utils/escape-like';
 import type {
+  BillsListRow,
+  BillsPageFilter,
   CheckoutInput,
   CheckoutResult,
+  CustomerPurchaseSummary,
+  CustomerTopProductRow,
   ISaleRepository,
   SaleItemRow,
   SaleRow,
@@ -98,16 +103,66 @@ export class SaleRepository implements ISaleRepository {
     };
 
     const createdBy = input.createdBy || 'owner';
+    let allocatedBillNo = '';
 
     // 4. Commit all writes inside an exclusive transaction
     await this.driver.withExclusiveTransaction(async (tx) => {
+      // 4.0a Allocate bill_no atomically inside the same transaction (§FE-40)
+      const dcRow = await tx.getFirstAsync<{ value: string }>(
+        `SELECT value FROM sync_state WHERE key = 'device_code';`,
+      );
+      const deviceCode = dcRow?.value && /^D[0-9]{1,2}$/.test(dcRow.value) ? dcRow.value : 'D1';
+      const seqRow = await tx.getFirstAsync<{ value: string }>(
+        `SELECT value FROM sync_state WHERE key = 'bill_seq';`,
+      );
+      const nextSeq = (parseInt(seqRow?.value ?? '0', 10) || 0) + 1;
+      allocatedBillNo = `${deviceCode}-${String(nextSeq).padStart(6, '0')}`;
+      await tx.runAsync(
+        `INSERT INTO sync_state (key, value) VALUES ('bill_seq', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+        [String(nextSeq)],
+      );
+      outboxPayload.sale.bill_no = allocatedBillNo;
+
+      // 4.0b Enforce non-negative stock invariant for every sold item
+      const qtyByProduct = new Map<string, number>();
+      for (const item of processedItems) {
+        qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.qtyMilli);
+      }
+      for (const [productId, requiredQty] of qtyByProduct.entries()) {
+        const prodRow = await tx.getFirstAsync<{ name: string }>(
+          `SELECT name FROM product WHERE id = ?;`,
+          [productId],
+        );
+        const levelRow = await tx
+          .getFirstAsync<{ stock_milli: number }>(
+            `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
+            [productId],
+          )
+          .catch(() => null);
+        let available = levelRow?.stock_milli;
+        if (available === undefined || available === null) {
+          const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
+            `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
+            [productId],
+          );
+          available = sumRow?.stock_milli ?? 0;
+        }
+        if (available < requiredQty) {
+          const availFormatted = Number((available / 1000).toFixed(3)).toString();
+          throw new Error(
+            `Insufficient stock for ${prodRow?.name || 'item'} (${availFormatted} available). Stock cannot go negative.`,
+          );
+        }
+      }
+
       // 4.1 Insert sale record
       await tx.runAsync(
         `
-        INSERT INTO sale (id, customer_id, created_by, total_paise, payment, sold_at)
-        VALUES (?, ?, ?, ?, ?, ?);
+        INSERT INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
         `,
-        [saleId, input.customerId ?? null, createdBy, totalPaise, input.payment, soldAt],
+        [saleId, allocatedBillNo, input.customerId ?? null, createdBy, totalPaise, input.payment, soldAt],
       );
 
       // 4.2 Insert sale_item rows
@@ -170,6 +225,7 @@ export class SaleRepository implements ISaleRepository {
 
     return {
       saleId,
+      billNo: allocatedBillNo,
       totalPaise,
       opId,
       itemsCount: processedItems.length,
@@ -269,6 +325,147 @@ export class SaleRepository implements ISaleRepository {
   }
 
   /**
+   * Keyset-paged Bills List with escaped LIKE search and role-aware filters (§FE-43, v3.1 §5).
+   */
+  async queryBillsPage(filter: BillsPageFilter): Promise<BillsListRow[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (filter.createdBy) {
+      clauses.push('s.created_by = ?');
+      params.push(filter.createdBy);
+    }
+    if (filter.customerId) {
+      clauses.push('s.customer_id = ?');
+      params.push(filter.customerId);
+    }
+    if (filter.payment) {
+      clauses.push('s.payment = ?');
+      params.push(filter.payment);
+    }
+    if (filter.dateFromMs !== undefined) {
+      clauses.push('s.sold_at >= ?');
+      params.push(filter.dateFromMs);
+    }
+    if (filter.dateToMs !== undefined) {
+      clauses.push('s.sold_at <= ?');
+      params.push(filter.dateToMs);
+    }
+    if (filter.status === 'CANCELLED') {
+      clauses.push("r.decision = 'VOIDED'");
+    } else if (filter.status === 'ACTIVE') {
+      clauses.push("(r.decision IS NULL OR r.decision != 'VOIDED')");
+    } else if (filter.status === 'UNVERIFIED') {
+      clauses.push('r.decision IS NULL');
+    }
+
+    const q = filter.search?.trim();
+    if (q) {
+      const pattern = toLikeInfix(q);
+      clauses.push(
+        "(s.bill_no LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.customer_no LIKE ? ESCAPE '\\')",
+      );
+      params.push(pattern, pattern, pattern, pattern);
+    }
+
+    if (filter.cursor) {
+      clauses.push('(s.sold_at < ? OR (s.sold_at = ? AND s.id < ?))');
+      params.push(filter.cursor.soldAt, filter.cursor.soldAt, filter.cursor.id);
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const flagSelect = filter.includeFlagCount
+      ? '(SELECT COUNT(*) FROM sale_flag f WHERE f.sale_id = s.id) AS flag_count'
+      : '0 AS flag_count';
+    const limit = filter.limit ?? 30;
+    params.push(limit);
+
+    return await this.driver.getAllAsync<BillsListRow>(
+      `
+      SELECT s.id, s.bill_no, s.customer_id, c.name AS customer_name, c.customer_no,
+             s.created_by, s.total_paise, s.payment, s.sold_at,
+             r.decision, r.note AS review_note,
+             ${flagSelect}
+      FROM sale s
+      LEFT JOIN customer c ON c.id = s.customer_id
+      LEFT JOIN sale_review r ON r.sale_id = s.id
+      ${whereSql}
+      ORDER BY s.sold_at DESC, s.id DESC
+      LIMIT ?;
+      `,
+      params,
+    );
+  }
+
+  /**
+   * Customer purchase summary excluding VOIDED bills (§FE-45, v3.1 §6.3).
+   * Computes average bill in integer paise using half-up rounding.
+   */
+  async getCustomerPurchaseSummary(
+    customerId: string,
+    createdBy?: string,
+  ): Promise<CustomerPurchaseSummary> {
+    const params: unknown[] = [customerId];
+    const userClause = createdBy ? 'AND s.created_by = ?' : '';
+    if (createdBy) params.push(createdBy);
+
+    const row = await this.driver.getFirstAsync<{
+      bills: number;
+      total_paise: number;
+      last_at: number | null;
+    }>(
+      `
+      SELECT COUNT(*) AS bills,
+             COALESCE(SUM(s.total_paise), 0) AS total_paise,
+             MAX(s.sold_at) AS last_at
+      FROM sale s
+      WHERE s.customer_id = ?
+        ${userClause}
+        AND NOT EXISTS (
+          SELECT 1 FROM sale_review r WHERE r.sale_id = s.id AND r.decision = 'VOIDED'
+        );
+      `,
+      params,
+    );
+
+    const bills = row?.bills ?? 0;
+    const totalPaise = row?.total_paise ?? 0;
+    const avgBillPaise = bills > 0 ? Math.floor((totalPaise + Math.floor(bills / 2)) / bills) : 0;
+
+    return {
+      bills,
+      total_paise: totalPaise,
+      avg_bill_paise: avgBillPaise,
+      last_at: row?.last_at ?? null,
+    };
+  }
+
+  /**
+   * Top products bought by a customer excluding VOIDED bills (§FE-45, v3.1 §6.3).
+   */
+  async getCustomerTopProducts(
+    customerId: string,
+    limit: number = 10,
+  ): Promise<CustomerTopProductRow[]> {
+    return await this.driver.getAllAsync<CustomerTopProductRow>(
+      `
+      SELECT p.id AS product_id, p.name, p.unit, SUM(i.qty_milli) AS qty_milli
+      FROM sale_item i
+      JOIN sale s ON s.id = i.sale_id
+      JOIN product p ON p.id = i.product_id
+      WHERE s.customer_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM sale_review r WHERE r.sale_id = s.id AND r.decision = 'VOIDED'
+        )
+      GROUP BY p.id
+      ORDER BY qty_milli DESC
+      LIMIT ?;
+      `,
+      [customerId, limit],
+    );
+  }
+
+  /**
    * Staff view of their own sales receipts (§FE-28, §8.3)
    */
   async getMyBills(userId: string, limit: number = 50): Promise<Array<{
@@ -296,7 +493,7 @@ export class SaleRepository implements ISaleRepository {
   /**
    * Owner view of pending unverified sales submitted by staff (§FE-32)
    */
-  async getPendingReviews(ownerId: string, limit: number = 50): Promise<Array<{
+  async getPendingReviews(_ownerId: string, limit: number = 50): Promise<Array<{
     id: string;
     created_by: string;
     total_paise: number;
@@ -311,11 +508,10 @@ export class SaleRepository implements ISaleRepository {
       FROM sale s
       LEFT JOIN sale_review r ON r.sale_id = s.id
       WHERE (r.decision IS NULL OR r.decision = 'UNVERIFIED')
-        AND s.created_by != ?
       ORDER BY s.sold_at DESC
       LIMIT ?;
       `,
-      [ownerId, limit],
+      [limit],
     );
   }
 

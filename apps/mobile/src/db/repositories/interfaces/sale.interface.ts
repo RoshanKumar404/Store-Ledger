@@ -15,6 +15,7 @@ export interface CheckoutInput {
 
 export interface CheckoutResult {
   saleId: string;
+  billNo: string;
   totalPaise: number;
   opId: string;
   itemsCount: number;
@@ -22,6 +23,7 @@ export interface CheckoutResult {
 
 export interface SaleRow {
   id: string;
+  bill_no?: string | null;
   customer_id: string | null;
   created_by: string;
   total_paise: number;
@@ -57,6 +59,48 @@ export interface DailySalesDataPoint {
   count: number;
 }
 
+export interface BillsPageFilter {
+  search?: string;
+  payment?: 'CASH' | 'UPI' | 'CREDIT';
+  status?: 'ACTIVE' | 'CANCELLED' | 'UNVERIFIED';
+  customerId?: string;
+  createdBy?: string;
+  dateFromMs?: number;
+  dateToMs?: number;
+  includeFlagCount?: boolean;
+  cursor?: { soldAt: number; id: string } | null;
+  limit?: number;
+}
+
+export interface BillsListRow {
+  id: string;
+  bill_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_no: string | null;
+  created_by: string;
+  total_paise: number;
+  payment: 'CASH' | 'UPI' | 'CREDIT';
+  sold_at: number;
+  decision: string | null;
+  review_note: string | null;
+  flag_count: number;
+}
+
+export interface CustomerPurchaseSummary {
+  bills: number;
+  total_paise: number;
+  avg_bill_paise: number;
+  last_at: number | null;
+}
+
+export interface CustomerTopProductRow {
+  product_id: string;
+  name: string;
+  unit: string;
+  qty_milli: number;
+}
+
 export interface ISaleRepository {
   executeCheckout(input: CheckoutInput): Promise<CheckoutResult>;
   findById(id: string): Promise<SaleWithItems | null>;
@@ -64,4 +108,7 @@ export interface ISaleRepository {
   getFrequentProductIds(limit?: number): Promise<string[]>;
   getSalesSummaryBetween(startMs: number, endMs: number): Promise<SalesSummaryRow>;
   getDailySalesBetween(startMs: number, endMs: number): Promise<DailySalesDataPoint[]>;
+  queryBillsPage(filter: BillsPageFilter): Promise<BillsListRow[]>;
+  getCustomerPurchaseSummary(customerId: string, createdBy?: string): Promise<CustomerPurchaseSummary>;
+  getCustomerTopProducts(customerId: string, limit?: number): Promise<CustomerTopProductRow[]>;
 }

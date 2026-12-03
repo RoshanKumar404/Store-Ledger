@@ -20,8 +20,10 @@ export interface OutboxEnqueueInput {
 export interface IOutboxRepository {
   enqueue(op: OutboxEnqueueInput): Promise<number>;
   getPendingOps(limit?: number): Promise<OutboxRow[]>;
+  getAllQueueOps(limit?: number): Promise<OutboxRow[]>;
   markApplied(opId: string): Promise<void>;
   markRejected(opId: string, error: string): Promise<void>;
+  retryRejected(opId: string): Promise<void>;
   incrementAttempts(opId: string, error: string, nextRetryAt: number): Promise<void>;
   getPendingCount(): Promise<number>;
   deleteByOpId(opId: string): Promise<void>;

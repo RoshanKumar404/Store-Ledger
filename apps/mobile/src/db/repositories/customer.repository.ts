@@ -22,6 +22,16 @@ export class CustomerRepository implements ICustomerRepository {
     );
   }
 
+  async findByPhoneMatch(phone: string): Promise<CustomerRow[]> {
+    const cleaned = phone.trim();
+    if (cleaned.length < 4) return [];
+    const pattern = toLikeInfix(cleaned);
+    return await this.driver.getAllAsync<CustomerRow>(
+      `SELECT * FROM customer WHERE deleted_at IS NULL AND phone LIKE ? ESCAPE '\\' LIMIT 5;`,
+      [pattern],
+    );
+  }
+
   /**
    * Find all customers with dynamically aggregated udhaar balance (§4 derived sum)
    */
@@ -29,6 +39,7 @@ export class CustomerRepository implements ICustomerRepository {
     let sql = `
       SELECT 
         c.id,
+        c.customer_no,
         c.name,
         c.phone,
         c.deleted_at,
@@ -42,8 +53,8 @@ export class CustomerRepository implements ICustomerRepository {
 
     if (searchQuery && searchQuery.trim().length > 0) {
       const pattern = toLikeInfix(searchQuery.trim());
-      sql += ` AND (c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\')`;
-      params.push(pattern, pattern);
+      sql += ` AND (c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.customer_no LIKE ? ESCAPE '\\')`;
+      params.push(pattern, pattern, pattern);
     }
 
     sql += ` GROUP BY c.id ORDER BY c.name COLLATE NOCASE ASC;`;
@@ -54,15 +65,17 @@ export class CustomerRepository implements ICustomerRepository {
   async upsert(customer: CustomerInput): Promise<void> {
     await this.driver.runAsync(
       `
-      INSERT INTO customer (id, name, phone, deleted_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO customer (id, customer_no, name, phone, deleted_at)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        customer_no = COALESCE(excluded.customer_no, customer.customer_no),
         name = excluded.name,
         phone = excluded.phone,
         deleted_at = excluded.deleted_at;
       `,
       [
         customer.id,
+        customer.customer_no ?? null,
         customer.name.trim(),
         customer.phone?.trim() ?? null,
         customer.deleted_at ?? null,

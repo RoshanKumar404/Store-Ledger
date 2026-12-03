@@ -40,6 +40,58 @@ export class SyncStateRepository implements ISyncStateRepository {
     return newId;
   }
 
+  async getDeviceCode(): Promise<string> {
+    const code = await this.get('device_code');
+    return code && /^D[0-9]{1,2}$/.test(code) ? code : 'D1';
+  }
+
+  async setDeviceCode(code: string): Promise<void> {
+    if (/^D[0-9]{1,2}$/.test(code)) {
+      await this.set('device_code', code);
+    }
+  }
+
+  async repairCountersFromPulled(): Promise<void> {
+    const deviceCode = await this.getDeviceCode();
+    const prefix = `${deviceCode}-`;
+    const custPrefix = `${deviceCode}-C`;
+
+    const sales = await this.driver
+      .getAllAsync<{ bill_no: string }>(`SELECT bill_no FROM sale WHERE bill_no LIKE ?;`, [`${prefix}%`])
+      .catch(() => []);
+    let maxBill = 0;
+    for (const row of sales) {
+      const numStr = row.bill_no.slice(prefix.length);
+      if (/^[0-9]+$/.test(numStr)) {
+        const n = parseInt(numStr, 10);
+        if (n > maxBill) maxBill = n;
+      }
+    }
+    const curBillSeq = parseInt((await this.get('bill_seq')) ?? '0', 10) || 0;
+    if (maxBill > curBillSeq) {
+      await this.set('bill_seq', String(maxBill));
+    }
+
+    const custs = await this.driver
+      .getAllAsync<{ customer_no: string }>(
+        `SELECT customer_no FROM customer WHERE customer_no LIKE ?;`,
+        [`${custPrefix}%`],
+      )
+      .catch(() => []);
+    let maxCust = 0;
+    for (const row of custs) {
+      const numStr = row.customer_no.slice(custPrefix.length);
+      if (/^[0-9]+$/.test(numStr)) {
+        const n = parseInt(numStr, 10);
+        if (n > maxCust) maxCust = n;
+      }
+    }
+    const curCustSeq = parseInt((await this.get('customer_seq')) ?? '0', 10) || 0;
+    if (maxCust > curCustSeq) {
+      await this.set('customer_seq', String(maxCust));
+    }
+  }
+
   async getCursor(): Promise<number> {
     const value = await this.get('cursor');
     if (!value) return 0;

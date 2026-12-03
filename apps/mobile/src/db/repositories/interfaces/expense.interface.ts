@@ -42,5 +42,7 @@ export interface IExpenseRepository {
   delete(id: string): Promise<boolean>;
   findById(id: string): Promise<ExpenseRecord | null>;
   list(options?: { limit?: number; offset?: number; startDate?: number; endDate?: number }): Promise<ExpenseRecord[]>;
+  getPendingReviews(limit?: number): Promise<ExpenseRecord[]>;
+  reviewExpense(expenseId: string, decision: 'APPROVED' | 'REJECTED', reviewerId: string, note?: string): Promise<void>;
   getTotalExpensesPaise(startDate: number, endDate: number): Promise<number>;
 }

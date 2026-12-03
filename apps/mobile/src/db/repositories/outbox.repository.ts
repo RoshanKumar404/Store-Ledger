@@ -5,6 +5,12 @@ import type {
   OutboxRow,
 } from './interfaces/outbox.interface';
 
+let onOutboxEnqueued: (() => void) | null = null;
+
+export function setOutboxEnqueueListener(listener: (() => void) | null): void {
+  onOutboxEnqueued = listener;
+}
+
 /**
  * OutboxRepository
  *
@@ -24,6 +30,7 @@ export class OutboxRepository implements IOutboxRepository {
       [op.op_id, op.type, payloadStr],
     );
 
+    onOutboxEnqueued?.();
     return result.lastInsertRowId;
   }
 
@@ -39,14 +46,41 @@ export class OutboxRepository implements IOutboxRepository {
     );
   }
 
+  async getAllQueueOps(limit: number = 50): Promise<OutboxRow[]> {
+    return await this.driver.getAllAsync<OutboxRow>(
+      `
+      SELECT * FROM outbox
+      WHERE state IN ('PENDING', 'REJECTED')
+      ORDER BY CASE WHEN state = 'REJECTED' THEN 0 ELSE 1 END, local_seq ASC
+      LIMIT ?;
+      `,
+      [limit],
+    );
+  }
+
   async markApplied(opId: string): Promise<void> {
     await this.driver.runAsync(`DELETE FROM outbox WHERE op_id = ?;`, [opId]);
+  }
+
+  async setHoldState(opId: string, hold: boolean): Promise<void> {
+    const nextRetryAt = hold ? Date.now() + 86_400_000 : 0;
+    await this.driver.runAsync(
+      `UPDATE outbox SET next_retry_at = ? WHERE op_id = ?;`,
+      [nextRetryAt, opId],
+    );
   }
 
   async markRejected(opId: string, error: string): Promise<void> {
     await this.driver.runAsync(
       `UPDATE outbox SET state = 'REJECTED', last_error = ? WHERE op_id = ?;`,
       [error, opId],
+    );
+  }
+
+  async retryRejected(opId: string): Promise<void> {
+    await this.driver.runAsync(
+      `UPDATE outbox SET state = 'PENDING', attempts = 0, next_retry_at = 0, last_error = NULL WHERE op_id = ?;`,
+      [opId],
     );
   }
 
