@@ -17,7 +17,9 @@ describe('FE-38: Role UX Tests, Screen Sweeps & End-to-End Invariants', () => {
     const staffFiles = [
       path.join(screensDir, 'SellScreen.tsx'),
       path.join(posComponentsDir, 'MyBillsModal.tsx'),
+      path.join(posComponentsDir, 'ReceiptModal.tsx'),
       path.join(screensDir, 'CustomerListScreen.tsx'),
+      path.join(screensDir, 'CustomerLedgerScreen.tsx'),
       path.join(path.resolve(__dirname, '../src/components/products'), 'StockSheetModal.tsx'),
       path.join(path.resolve(__dirname, '../src/components/products'), 'StockRequestsModal.tsx'),
     ];

@@ -234,8 +234,8 @@ describe('FE-08: Derived Stock, Stock Sheets & Count Invariants', () => {
     });
   });
 
-  describe('4. Negative Stock Warning & Boundary Conditions (§6.5)', () => {
-    it('should support negative stock when offline sales exceed stock and flag warning', async () => {
+  describe('4. Non-Negative Stock Enforcement (§6.5)', () => {
+    it('should reject checkout when sale quantity exceeds available stock so stock never goes negative', async () => {
       // Create product with only 1 unit (1000 milli)
       const prodId = await productService.createProduct({
         name: 'Amul Butter 100g',
@@ -244,21 +244,19 @@ describe('FE-08: Derived Stock, Stock Sheets & Count Invariants', () => {
         initial_stock_milli: 1000,
       });
 
-      // Sell 3 units (3000 milli) -> derived stock becomes -2000 milli (-2 units)
-      await posService.executeCheckout({
-        customerId: null,
-        payment: 'CASH',
-        items: [{ productId: prodId, qtyMilli: 3000, unitPricePaise: 5800 }],
-      });
+      // Attempt to sell 3 units (3000 milli) -> must reject instead of going negative
+      await assert.rejects(
+        () =>
+          posService.executeCheckout({
+            customerId: null,
+            payment: 'CASH',
+            items: [{ productId: prodId, qtyMilli: 3000, unitPricePaise: 5800 }],
+          }),
+        /Stock cannot go negative/i,
+      );
 
       const derivedStock = await stockService.getCurrentStock(prodId);
-      assert.equal(derivedStock, -2000, 'Derived stock must be -2000 milli');
-
-      // Product query retrieves negative stock accurately
-      const products = await productService.getProducts('Amul Butter');
-      assert.equal(products.length, 1);
-      assert.equal(products[0]!.stock_milli, -2000);
-      assert.ok(products[0]!.stock_milli < 0, 'Negative stock detected for UI warning badge');
+      assert.equal(derivedStock, 1000, 'Derived stock must remain unchanged at 1000 milli');
     });
   });
 });

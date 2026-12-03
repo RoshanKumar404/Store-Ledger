@@ -73,18 +73,21 @@ describe('FE-06: Point-of-Sale Sell Screen & Cart Math', () => {
         name: 'Item Frequent A',
         unit: 'pc',
         price_paise: 1000,
+        initial_stock_milli: 10000,
       });
 
       const prodB = await productService.createProduct({
         name: 'Item Rare B',
         unit: 'pc',
         price_paise: 2000,
+        initial_stock_milli: 10000,
       });
 
       const prodC = await productService.createProduct({
         name: 'Item Most Frequent C',
         unit: 'pc',
         price_paise: 3000,
+        initial_stock_milli: 10000,
       });
 
       // Checkout 1: contains A and C

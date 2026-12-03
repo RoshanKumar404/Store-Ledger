@@ -47,6 +47,7 @@ describe('FE-09: Customer Udhaar Ledger & Payment Reconciliation', () => {
         name: 'Refined Oil 2L',
         unit: 'pc',
         price_paise: 25100,
+        initial_stock_milli: 10000,
       });
 
       // 4. Perform Credit sale for ₹251.00
