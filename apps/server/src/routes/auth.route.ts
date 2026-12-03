@@ -14,6 +14,7 @@ import {
 } from '@kirana/shared';
 import { withTransaction, query } from '../db/query.js';
 import { ConflictError, UnauthorizedError, ValidationError } from '../errors/app-error.js';
+import { registerOrGetDeviceCode } from '../utils/device-registry.js';
 import {
   hashPassword,
   verifyPassword,
@@ -97,6 +98,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         // Create Refresh Token
         const tokenData = await createRefreshToken(client, userId);
+        const bodyDeviceId = typeof (request.body as any)?.deviceId === 'string' ? (request.body as any).deviceId : null;
+        const deviceCode = await registerOrGetDeviceCode(client, shopId, bodyDeviceId, userId);
 
         // Sign 15-minute JWT
         const accessToken = signAccessToken({
@@ -109,6 +112,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           accessToken,
           refreshToken: tokenData.rawToken,
           expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+          ...(deviceCode ? { deviceCode } : {}),
           user: {
             id: userId,
             shopId,
@@ -188,10 +192,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           role: user.role,
         });
 
+        const bodyDeviceId = typeof (request.body as any)?.deviceId === 'string' ? (request.body as any).deviceId : null;
+        const deviceCode = await registerOrGetDeviceCode(client, user.shop_id, bodyDeviceId, user.id);
+
         return {
           accessToken,
           refreshToken: tokenData.rawToken,
           expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+          ...(deviceCode ? { deviceCode } : {}),
           user: {
             id: user.id,
             shopId: user.shop_id,
@@ -397,10 +405,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           role: 'SALESMAN',
         });
 
+        const bodyDeviceId = typeof (request.body as any)?.deviceId === 'string' ? (request.body as any).deviceId : null;
+        const deviceCode = await registerOrGetDeviceCode(client, shop.id, bodyDeviceId, userId);
+
         return {
           accessToken,
           refreshToken: tokenData.rawToken,
           expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+          ...(deviceCode ? { deviceCode } : {}),
           user: {
             id: userId,
             shopId: shop.id,
@@ -562,10 +574,13 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           [invite.shop_id, userId, userId, JSON.stringify({ username, role: invite.role, deviceId })],
         );
 
+        const deviceCode = await registerOrGetDeviceCode(client, invite.shop_id, deviceId, userId);
+
         return {
           accessToken,
           refreshToken: tokenData.rawToken,
           expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+          ...(deviceCode ? { deviceCode } : {}),
           user: {
             id: userId,
             shopId: invite.shop_id,
@@ -647,10 +662,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           role: user.role,
         });
 
+        const bodyDeviceId = typeof (request.body as any)?.deviceId === 'string' ? (request.body as any).deviceId : null;
+        const deviceCode = await registerOrGetDeviceCode(client, user.shop_id, bodyDeviceId, user.id);
+
         return {
           accessToken,
           refreshToken: tokenData.rawToken,
           expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+          ...(deviceCode ? { deviceCode } : {}),
           user: {
             id: user.id,
             shopId: user.shop_id,

@@ -5,6 +5,8 @@ import {
   OP_TYPES,
   SYNC_STATUS,
   REJECT_REASON,
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
   PushRequestSchema,
   PullQuerySchema,
   calculateLineTotal,
@@ -19,7 +21,7 @@ import {
 import { authenticate } from '../middleware/auth.middleware.js';
 import { withTransaction } from '../db/query.js';
 import { buildAllowlistPatch } from '../db/patch-builder.js';
-import { ValidationError } from '../errors/app-error.js';
+import { ValidationError, UpgradeRequiredError } from '../errors/app-error.js';
 import { serializeEntityRow, type UserAuthContext } from '../sync/serializers.js';
 
 const PRODUCT_ALLOWLIST: Record<string, string> = {
@@ -104,6 +106,7 @@ async function applyOp(
   client: PoolClient,
   user: UserAuthContext,
   op: PushOp,
+  deviceId: string,
 ): Promise<OpResult> {
   const shopId = user.shopId;
   const userId = user.id;
@@ -146,11 +149,29 @@ async function applyOp(
 
     case OP_TYPES.CUSTOMER_CREATE: {
       const c = op.payload;
+      if (c.customer_no) {
+        const devRes = await client.query<{ device_code: string; retired: boolean }>(
+          'SELECT device_code, retired FROM device WHERE shop_id = $1 AND device_id = $2',
+          [shopId, deviceId],
+        );
+        if (devRes.rows[0]) {
+          if (devRes.rows[0].retired || !c.customer_no.startsWith(`${devRes.rows[0].device_code}-`)) {
+            return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.FORBIDDEN };
+          }
+        }
+        const dupCust = await client.query<{ id: string }>(
+          'SELECT id FROM customer WHERE shop_id = $1 AND customer_no = $2 AND id != $3',
+          [shopId, c.customer_no, c.id],
+        );
+        if (dupCust.rows.length > 0) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.CUSTOMER_NO_TAKEN };
+        }
+      }
       await client.query(
-        `INSERT INTO customer (id, shop_id, name, phone)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO customer (id, shop_id, customer_no, name, phone)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO NOTHING`,
-        [c.id, shopId, c.name, c.phone ?? null],
+        [c.id, shopId, c.customer_no ?? null, c.name, c.phone ?? null],
       );
       await appendChangeLog(client, shopId, 'customer', c.id, op.opId);
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
@@ -197,11 +218,31 @@ async function applyOp(
         return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.TOTAL_MISMATCH };
       }
 
+      // 0. Validate bill_no prefix & uniqueness (§BE-37)
+      if (sale.bill_no) {
+        const devRes = await client.query<{ device_code: string; retired: boolean }>(
+          'SELECT device_code, retired FROM device WHERE shop_id = $1 AND device_id = $2',
+          [shopId, deviceId],
+        );
+        if (devRes.rows[0]) {
+          if (devRes.rows[0].retired || !sale.bill_no.startsWith(`${devRes.rows[0].device_code}-`)) {
+            return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.FORBIDDEN };
+          }
+        }
+        const dupBill = await client.query<{ id: string }>(
+          'SELECT id FROM sale WHERE shop_id = $1 AND bill_no = $2 AND id != $3',
+          [shopId, sale.bill_no, sale.id],
+        );
+        if (dupBill.rows.length > 0) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.BILL_NO_TAKEN };
+        }
+      }
+
       // 1. Insert sale first
       await client.query(
-        `INSERT INTO sale (id, shop_id, customer_id, created_by, total_paise, payment, sold_at)
-         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0))`,
-        [sale.id, shopId, sale.customer_id ?? null, userId, sale.total_paise, sale.payment, sale.sold_at],
+        `INSERT INTO sale (id, shop_id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8 / 1000.0))`,
+        [sale.id, shopId, sale.bill_no ?? null, sale.customer_id ?? null, userId, sale.total_paise, sale.payment, sale.sold_at],
       );
       await appendChangeLog(client, shopId, 'sale', sale.id, op.opId);
 
@@ -716,6 +757,27 @@ async function applyOp(
       await appendChangeLog(client, shopId, 'cash_close', cc.id, op.opId);
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
     }
+
+    case OP_TYPES.EXPORT_LOG: {
+      const ex = op.payload;
+      await client.query(
+        `INSERT INTO audit_log (shop_id, actor_id, action, entity, entity_id, meta)
+         VALUES ($1, $2, 'EXPORT', 'export', $3, $4::jsonb)`,
+        [
+          shopId,
+          userId,
+          ex.id,
+          JSON.stringify({
+            dataset: ex.dataset,
+            from_ms: ex.from_ms ?? null,
+            to_ms: ex.to_ms ?? null,
+            row_count: ex.row_count,
+            exported_at: ex.exported_at,
+          }),
+        ],
+      );
+      return { opId: op.opId, status: SYNC_STATUS.APPLIED };
+    }
   }
 }
 
@@ -818,6 +880,20 @@ async function hydrateEntityRow(
       const res = await client.query('SELECT * FROM product_cost WHERE shop_id = $1 AND product_id = $2', [shopId, entityId]);
       return res.rows[0] ?? null;
     }
+    case 'shop_profile': {
+      const res = await client.query(
+        'SELECT id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width FROM shop WHERE id = $1',
+        [shopId],
+      );
+      return res.rows[0] ?? null;
+    }
+    case 'user_directory': {
+      const res = await client.query(
+        'SELECT id, name, display_name, role, active FROM app_user WHERE shop_id = $1 AND id = $2',
+        [shopId, entityId],
+      );
+      return res.rows[0] ?? null;
+    }
     case 'sale_item_cost': {
       const res = await client.query('SELECT * FROM sale_item_cost WHERE shop_id = $1 AND sale_item_id = $2', [shopId, entityId]);
       return res.rows[0] ?? null;
@@ -844,6 +920,17 @@ async function hydrateEntityRow(
 }
 
 export const syncRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  app.addHook('onRequest', async (request) => {
+    const raw = request.headers[PROTOCOL_HEADER];
+    const headerVal = Array.isArray(raw) ? raw[0] : raw;
+    const parsedVersion = headerVal !== undefined ? Number.parseInt(String(headerVal), 10) : NaN;
+    if (!Number.isFinite(parsedVersion) || parsedVersion < PROTOCOL_VERSION) {
+      throw new UpgradeRequiredError(
+        'Your app version is outdated and cannot sync. Please update the app; your offline data is safe.',
+      );
+    }
+  });
+
   /**
    * POST /sync/push (§BE-08, §BE-26)
    * Idempotent batch push with per-op SAVEPOINT isolation and DB permission enforcement.
@@ -925,7 +1012,7 @@ export const syncRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           await client.query('SAVEPOINT op_sp');
           let result: OpResult;
           try {
-            result = await applyOp(client, userCtx, op);
+            result = await applyOp(client, userCtx, op, parseResult.data.deviceId);
             if (result.status === SYNC_STATUS.REJECTED) {
               await client.query('ROLLBACK TO SAVEPOINT op_sp');
             }

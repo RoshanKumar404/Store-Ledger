@@ -119,6 +119,7 @@ export function serializeEntityRow(
       }
       return {
         id: row.id,
+        customer_no: row.customer_no ?? null,
         name: row.name,
         phone: row.phone,
         deleted_at: row.deleted_at,
@@ -141,6 +142,7 @@ export function serializeEntityRow(
       }
       return {
         id: row.id,
+        bill_no: row.bill_no ?? null,
         customer_id: row.customer_id,
         total_paise: row.total_paise,
         payment: row.payment,
@@ -229,6 +231,32 @@ export function serializeEntityRow(
         review_note: row.review_note,
         requested_at: row.requested_at,
         reviewed_at: row.reviewed_at,
+      };
+    }
+
+    case 'shop_profile': {
+      return {
+        id: row.id,
+        name: row.name,
+        address: row.address ?? null,
+        phone: row.phone ?? null,
+        gstin: row.gstin ?? null,
+        bill_footer: row.bill_footer ?? null,
+        bill_show_staff: Boolean(row.bill_show_staff),
+        bill_width: row.bill_width ?? 'MM80',
+      };
+    }
+
+    case 'user_directory': {
+      if (row.id !== user.id) {
+        return null;
+      }
+      return {
+        id: row.id,
+        name: row.name,
+        display_name: row.display_name ?? row.name,
+        role: row.role,
+        active: row.active,
       };
     }
 

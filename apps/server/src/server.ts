@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import { validateEnv } from './config/env.js';
+import { startRetentionScheduler } from './utils/retention.js';
 
 async function startServer(): Promise<void> {
   const env = validateEnv();
@@ -16,12 +17,15 @@ async function startServer(): Promise<void> {
     process.exit(1);
   }
 
+  const stopRetention = startRetentionScheduler(app.log);
+
   // Graceful shutdown handling
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
   for (const signal of signals) {
     process.on(signal, async () => {
       app.log.info(`Received ${signal}, initiating graceful shutdown...`);
       try {
+        stopRetention();
         await app.close();
         const { closeDbPool } = await import('./db/pool.js');
         await closeDbPool();

@@ -265,11 +265,29 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
   /**
    * GET /audit (§BE-25, §BE-33)
-   * Paged audit log, newest first.
+   * Keyset-paged audit log, newest first.
    */
   app.get('/audit', async (request, reply) => {
     const owner = request.user!;
     const limit = 50;
+    const rawCursor = (request.query as { cursor?: string })?.cursor;
+    const cursorId = rawCursor ? Number.parseInt(rawCursor, 10) : null;
+    if (rawCursor !== undefined && (!Number.isFinite(cursorId) || (cursorId ?? 0) <= 0)) {
+      throw new ValidationError('Invalid audit cursor');
+    }
+
+    const sql = cursorId
+      ? `SELECT id, actor_id, action, entity, entity_id, meta, at
+         FROM audit_log
+         WHERE shop_id = $1 AND id < $2
+         ORDER BY id DESC
+         LIMIT $3`
+      : `SELECT id, actor_id, action, entity, entity_id, meta, at
+         FROM audit_log
+         WHERE shop_id = $1
+         ORDER BY id DESC
+         LIMIT $2`;
+    const params = cursorId ? [owner.shopId, cursorId, limit + 1] : [owner.shopId, limit + 1];
 
     const res = await query<{
       id: string;
@@ -279,25 +297,26 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       entity_id: string | null;
       meta: Record<string, unknown>;
       at: Date;
-    }>(
-      `SELECT id, actor_id, action, entity, entity_id, meta, at
-       FROM audit_log
-       WHERE shop_id = $1
-       ORDER BY at DESC
-       LIMIT $2`,
-      [owner.shopId, limit],
-    );
+    }>(sql, params);
+
+    const hasMore = res.rows.length > limit;
+    const slice = hasMore ? res.rows.slice(0, limit) : res.rows;
+    const entries = slice.map((r) => ({
+      id: r.id,
+      actorId: r.actor_id,
+      action: r.action,
+      entity: r.entity,
+      entityId: r.entity_id,
+      meta: r.meta,
+      at: r.at.toISOString(),
+    }));
+    const nextCursor = hasMore ? entries[entries.length - 1]?.id : undefined;
 
     return reply.code(200).send({
-      logs: res.rows.map((r) => ({
-        id: r.id,
-        actorId: r.actor_id,
-        action: r.action,
-        entity: r.entity,
-        entityId: r.entity_id,
-        meta: r.meta,
-        at: r.at.toISOString(),
-      })),
+      entries,
+      logs: entries,
+      nextCursor,
+      hasMore,
     });
   });
 };

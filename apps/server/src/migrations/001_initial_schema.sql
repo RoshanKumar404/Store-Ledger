@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS product (
   id uuid PRIMARY KEY,
   shop_id uuid NOT NULL REFERENCES shop(id) ON DELETE CASCADE,
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
-  unit text NOT NULL CHECK (unit IN ('pc', 'kg', 'l')),
+  unit text NOT NULL CHECK (char_length(unit) BETWEEN 1 AND 20),
   price_paise bigint NOT NULL CHECK (price_paise BETWEEN 0 AND 100000000),
   low_stock_milli bigint NOT NULL DEFAULT 0 CHECK (low_stock_milli >= 0),
   barcode text CHECK (char_length(barcode) <= 64),

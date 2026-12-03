@@ -9,6 +9,7 @@ import { authRoutes } from './routes/auth.route.js';
 import { privacyRoutes } from './routes/privacy.route.js';
 import { syncRoutes } from './routes/sync.route.js';
 import { staffRoutes } from './routes/staff.route.js';
+import { shopRoutes } from './routes/shop.route.js';
 
 export interface BuildAppOptions extends FastifyServerOptions {
   envConfig?: EnvConfig;
@@ -60,6 +61,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.register(privacyRoutes);
   app.register(syncRoutes);
   app.register(staffRoutes);
+  app.register(shopRoutes);
 
   return app;
 }
