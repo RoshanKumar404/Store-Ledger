@@ -24,7 +24,7 @@ export class OutboxRepository implements IOutboxRepository {
 
     const result = await this.driver.runAsync(
       `
-      INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at, last_error)
+      INSERT OR IGNORE INTO outbox (op_id, type, payload, state, attempts, next_retry_at, last_error)
       VALUES (?, ?, ?, 'PENDING', 0, 0, NULL);
       `,
       [op.op_id, op.type, payloadStr],

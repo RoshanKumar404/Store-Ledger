@@ -64,12 +64,17 @@ export async function getSaleReviewDecision(db: AppDatabase, saleId: string): Pr
 
 export async function getUserDirectoryName(db: AppDatabase, userId: string): Promise<string | null> {
   const row = await db.driver
-    .getFirstAsync<{ display_name: string | null; name: string | null }>(
-      `SELECT display_name, name FROM user_directory WHERE id = ?;`,
+    .getFirstAsync<{ display_name: string | null; name: string | null; role: string | null }>(
+      `SELECT display_name, name, role FROM user_directory WHERE id = ?;`,
       [userId],
     )
     .catch(() => null);
-  return row?.display_name || row?.name || null;
+  if (!row) return null;
+  const label = row.display_name || row.name;
+  const roleLabel =
+    row.role === 'OWNER' ? 'Owner' : row.role === 'SALESMAN' ? 'Salesman' : row.role === 'STOREMAN' ? 'Storeman' : null;
+  if (roleLabel && label) return `${roleLabel} / ${label}`;
+  return label || roleLabel;
 }
 
 export async function queryExportBillsChunk(

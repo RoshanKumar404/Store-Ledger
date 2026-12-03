@@ -27,6 +27,14 @@ export interface UpdateStockPurchaseInput {
   note?: string | null;
 }
 
+export interface PurchasedItemDetail {
+  id: string;
+  name: string;
+  quantity: string;
+  amount_paise: number;
+  at: number;
+}
+
 export interface IStockPurchaseRepository {
   create(input: CreateStockPurchaseInput): Promise<StockPurchaseRecord>;
   update(id: string, input: UpdateStockPurchaseInput): Promise<StockPurchaseRecord | null>;
@@ -34,4 +42,6 @@ export interface IStockPurchaseRepository {
   findById(id: string): Promise<StockPurchaseRecord | null>;
   list(options?: { limit?: number; offset?: number; startDate?: number; endDate?: number }): Promise<StockPurchaseRecord[]>;
   getTotalPurchasesPaise(startDate: number, endDate: number): Promise<number>;
+  getPurchaseStatsBetween(startDate: number, endDate: number): Promise<{ items_count: number; total_paise: number }>;
+  listPurchasedItemsBetween(startDate: number, endDate: number): Promise<PurchasedItemDetail[]>;
 }

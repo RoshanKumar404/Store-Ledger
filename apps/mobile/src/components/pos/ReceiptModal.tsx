@@ -172,7 +172,7 @@ export function ReceiptModal({ visible, saleId, onClose }: ReceiptModalProps) {
                     : bill.payment}
                 </Text>
               </View>
-              {profile.bill_show_staff && bill.staffName ? (
+              {bill.staffName ? (
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Served by</Text>
                   <Text style={styles.metaValue}>{bill.staffName}</Text>

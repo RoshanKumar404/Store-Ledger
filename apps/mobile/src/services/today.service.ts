@@ -13,6 +13,11 @@ export interface TodaySummary {
   creditSalesPaise: number;
   paymentsReceivedPaise: number;
   expensesTotalPaise: number;
+  monthlyExpensesPaise: number;
+  dailyItemsBoughtCount: number;
+  dailyPurchasesPaise: number;
+  monthlyItemsBoughtCount: number;
+  monthlyPurchasesPaise: number;
   lowStockProducts: ProductWithStock[];
   lowStockCount: number;
 }
@@ -35,12 +40,29 @@ export class TodayService {
   async getTodaySummary(timestampMs: number = Date.now()): Promise<TodaySummary> {
     const startOfDayMs = getIstDayStart(timestampMs);
     const endOfDayMs = getIstDayEnd(timestampMs);
+    const istNow = new Date(timestampMs + 19_800_000);
+    const y = istNow.getUTCFullYear();
+    const m = istNow.getUTCMonth();
+    const startOfMonthMs = Date.UTC(y, m, 1, 0, 0, 0) - 19_800_000;
+    const daysInMonth = new Date(y, m + 1, 0).getUTCDate();
+    const endOfMonthMs = Date.UTC(y, m, daysInMonth, 23, 59, 59, 999) - 19_800_000;
 
     // Run parallel reads for maximum performance
-    const [salesSummary, ledgerSummary, expensesTotalPaise, lowStockProducts] = await Promise.all([
+    const [
+      salesSummary,
+      ledgerSummary,
+      expensesTotalPaise,
+      monthlyExpensesPaise,
+      dailyPurchases,
+      monthlyPurchases,
+      lowStockProducts,
+    ] = await Promise.all([
       this.db.sales.getSalesSummaryBetween(startOfDayMs, endOfDayMs),
       this.db.ledger.getLedgerSummaryBetween(startOfDayMs, endOfDayMs),
       this.db.expenses.getTotalExpensesPaise(startOfDayMs, endOfDayMs),
+      this.db.expenses.getTotalExpensesPaise(startOfMonthMs, endOfMonthMs),
+      this.db.stockPurchases.getPurchaseStatsBetween(startOfDayMs, endOfDayMs),
+      this.db.stockPurchases.getPurchaseStatsBetween(startOfMonthMs, endOfMonthMs),
       this.db.products.findAllWithStock(undefined, true),
     ]);
 
@@ -67,6 +89,11 @@ export class TodayService {
       creditSalesPaise,
       paymentsReceivedPaise: ledgerSummary.payments_received_paise,
       expensesTotalPaise,
+      monthlyExpensesPaise,
+      dailyItemsBoughtCount: dailyPurchases.items_count,
+      dailyPurchasesPaise: dailyPurchases.total_paise,
+      monthlyItemsBoughtCount: monthlyPurchases.items_count,
+      monthlyPurchasesPaise: monthlyPurchases.total_paise,
       lowStockProducts,
       lowStockCount: lowStockProducts.length,
     };

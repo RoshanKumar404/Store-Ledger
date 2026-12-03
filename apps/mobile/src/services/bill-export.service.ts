@@ -52,12 +52,27 @@ export async function buildBillRenderData(db: AppDatabase, saleId: string): Prom
   const sale = await db.sales.findById(saleId);
   if (!sale) return null;
 
-  const [products, customer, reviewDecision, staffName] = await Promise.all([
+  const [products, customer, reviewDecision, dirStaffName] = await Promise.all([
     db.products.findAllWithStock().catch(() => []),
     sale.customer_id ? db.customers.findById(sale.customer_id).catch(() => null) : Promise.resolve(null),
     getSaleReviewDecision(db, saleId),
     getUserDirectoryName(db, sale.created_by),
   ]);
+
+  let staffName = dirStaffName;
+  if (!staffName) {
+    const currentUser = useSessionStore.getState().user;
+    if (currentUser && (!sale.created_by || sale.created_by === currentUser.id)) {
+      const roleLabel =
+        currentUser.role === 'OWNER'
+          ? 'Owner'
+          : currentUser.role === 'SALESMAN'
+            ? 'Salesman'
+            : 'Storeman';
+      const display = currentUser.name || currentUser.username || currentUser.email || '';
+      staffName = display ? `${roleLabel} / ${display}` : roleLabel;
+    }
+  }
 
   const prodMap = new Map(products.map((p) => [p.id, p]));
 

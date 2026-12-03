@@ -66,11 +66,81 @@ describe('Fixes: Expense Verification, Today Expenses & Udhaar in Total Sales', 
     pending = await db.expenses.getPendingReviews(30);
     assert.equal(pending.length, 0);
 
+    // Stock purchase of ₹300 today
+    await db.stockPurchases.create({
+      name: 'Sugar Bags',
+      quantity: '50 kg',
+      amount_paise: 30000,
+    });
+
     const today = await new TodayService(db).getTodaySummary();
     // ₹45 cash sale + ₹200 direct Udhaar = ₹245 (24500 paise)
     assert.equal(today.salesTotalPaise, 24500);
     assert.equal(today.creditSalesPaise, 20000);
     // Only approved ₹50 expense remains active
     assert.equal(today.expensesTotalPaise, 5000);
+    assert.equal(today.monthlyExpensesPaise, 5000);
+    // 1 initial stock_movement(PURCHASE) + 1 stock_purchase = 2 items bought
+    assert.equal(today.dailyItemsBoughtCount, 2);
+    assert.equal(today.dailyPurchasesPaise, 30000);
+    assert.equal(today.monthlyItemsBoughtCount, 2);
+    assert.equal(today.monthlyPurchasesPaise, 30000);
+  });
+
+  it('keeps outbox empty when pulled data is downloaded to a new device and re-applied (idempotent pull)', async () => {
+    const freshDb = await createTestDatabase();
+    const pulledOpId = '00000000-0000-4000-8000-000000000999';
+    const expId = '00000000-0000-4000-8000-000000000111';
+
+    await freshDb.applyPulledChanges([
+      {
+        entity: 'product',
+        row: {
+          id: '00000000-0000-4000-8000-000000000001',
+          name: 'Pulled Rice',
+          unit: 'kg',
+          price_paise: 6000,
+          low_stock_milli: 1000,
+          op_id: pulledOpId,
+        },
+      },
+      {
+        entity: 'expense',
+        row: {
+          id: expId,
+          category: 'RENT',
+          amount_paise: 15000,
+          paid_from: 'TILL',
+          spent_at: Date.now(),
+        },
+      },
+      {
+        entity: 'expense_review',
+        row: {
+          expense_id: expId,
+          decision: 'APPROVED',
+          reviewed_by: 'owner-1',
+          reviewed_at: Date.now(),
+        },
+      },
+    ]);
+
+    // Re-applying same pull batch must remain idempotent with 0 outbox ops
+    await freshDb.applyPulledChanges([
+      {
+        entity: 'product',
+        row: {
+          id: '00000000-0000-4000-8000-000000000001',
+          name: 'Pulled Rice',
+          unit: 'kg',
+          price_paise: 6000,
+          low_stock_milli: 1000,
+          op_id: pulledOpId,
+        },
+      },
+    ]);
+
+    assert.equal(await freshDb.outbox.getPendingCount(), 0);
+    assert.equal((await freshDb.expenses.getPendingReviews(10)).length, 0);
   });
 });

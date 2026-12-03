@@ -2,6 +2,7 @@ import type { ISqliteDriver } from '../drivers/driver.interface';
 import type {
   CreateStockPurchaseInput,
   IStockPurchaseRepository,
+  PurchasedItemDetail,
   StockPurchaseRecord,
   UpdateStockPurchaseInput,
 } from './interfaces/stock-purchase.interface';
@@ -119,5 +120,80 @@ export class StockPurchaseRepository implements IStockPurchaseRepository {
       [startDate, endDate],
     );
     return row?.total ?? 0;
+  }
+
+  async getPurchaseStatsBetween(
+    startDate: number,
+    endDate: number,
+  ): Promise<{ items_count: number; total_paise: number }> {
+    const [spRow, smRow] = await Promise.all([
+      this.driver.getFirstAsync<{ cnt: number | null; total: number | null }>(
+        `SELECT COUNT(*) as cnt, COALESCE(SUM(amount_paise), 0) as total
+         FROM stock_purchase
+         WHERE deleted_at IS NULL AND created_at >= ? AND created_at <= ?;`,
+        [startDate, endDate],
+      ),
+      this.driver.getFirstAsync<{ cnt: number | null }>(
+        `SELECT COUNT(*) as cnt
+         FROM stock_movement
+         WHERE reason = 'PURCHASE' AND delta_milli > 0 AND at >= ? AND at <= ?;`,
+        [startDate, endDate],
+      ),
+    ]);
+    return {
+      items_count: (spRow?.cnt ?? 0) + (smRow?.cnt ?? 0),
+      total_paise: spRow?.total ?? 0,
+    };
+  }
+
+  async listPurchasedItemsBetween(startDate: number, endDate: number): Promise<PurchasedItemDetail[]> {
+    const [spRows, smRows] = await Promise.all([
+      this.driver.getAllAsync<{
+        id: string;
+        name: string;
+        quantity: string;
+        amount_paise: number;
+        created_at: number;
+      }>(
+        `SELECT id, name, quantity, amount_paise, created_at
+         FROM stock_purchase
+         WHERE deleted_at IS NULL AND created_at >= ? AND created_at <= ?
+         ORDER BY created_at DESC;`,
+        [startDate, endDate],
+      ),
+      this.driver.getAllAsync<{
+        id: string;
+        name: string | null;
+        unit: string | null;
+        delta_milli: number;
+        at: number;
+      }>(
+        `SELECT sm.id, p.name, p.unit, sm.delta_milli, sm.at
+         FROM stock_movement sm
+         LEFT JOIN product p ON p.id = sm.product_id
+         WHERE sm.reason = 'PURCHASE' AND sm.delta_milli > 0 AND sm.at >= ? AND sm.at <= ?
+         ORDER BY sm.at DESC;`,
+        [startDate, endDate],
+      ),
+    ]);
+
+    const items: PurchasedItemDetail[] = [
+      ...spRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        quantity: r.quantity,
+        amount_paise: r.amount_paise,
+        at: r.created_at,
+      })),
+      ...smRows.map((r) => ({
+        id: r.id,
+        name: r.name || 'Stock-In Item',
+        quantity: `${(r.delta_milli / 1000).toFixed(r.unit === 'pc' ? 0 : 2)} ${r.unit || 'unit'}`,
+        amount_paise: 0,
+        at: r.at,
+      })),
+    ];
+
+    return items.sort((a, b) => b.at - a.at);
   }
 }

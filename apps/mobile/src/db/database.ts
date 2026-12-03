@@ -378,7 +378,14 @@ export class AppDatabase {
             }
             break;
 
-          case 'expense':
+          case 'expense': {
+            const expCreatedAt = toEpochMs(r.created_at ?? r.spent_at);
+            const expMode = r.payment_mode
+              ? String(r.payment_mode)
+              : r.paid_from === 'TILL'
+                ? 'CASH'
+                : 'BANK';
+            const expTitle = r.title ? String(r.title) : String(r.category ?? 'Expense');
             await tx.runAsync(
               `INSERT INTO expense (id, category, title, amount_paise, payment_mode, note, created_at, updated_at, deleted_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -393,15 +400,41 @@ export class AppDatabase {
               [
                 String(r.id),
                 String(r.category),
-                String(r.title),
+                expTitle,
                 Number(r.amount_paise),
-                String(r.payment_mode ?? 'CASH'),
+                expMode,
                 r.note ? String(r.note) : null,
-                toEpochMs(r.created_at),
-                toEpochMs(r.updated_at ?? r.created_at),
+                expCreatedAt,
+                toEpochMs(r.updated_at ?? r.created_at ?? r.spent_at),
                 r.deleted_at ? toEpochMs(r.deleted_at) : null,
               ],
             );
+            break;
+          }
+
+          case 'expense_review':
+            await tx.runAsync(
+              `INSERT INTO expense_review (expense_id, decision, reviewed_by, reviewed_at, note)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(expense_id) DO UPDATE SET
+                 decision = excluded.decision,
+                 reviewed_by = excluded.reviewed_by,
+                 reviewed_at = excluded.reviewed_at,
+                 note = excluded.note;`,
+              [
+                String(r.expense_id),
+                String(r.decision),
+                String(r.reviewed_by ?? 'owner'),
+                toEpochMs(r.reviewed_at),
+                r.note ? String(r.note) : null,
+              ],
+            );
+            if (String(r.decision) === 'REJECTED') {
+              await tx.runAsync(
+                `UPDATE expense SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?;`,
+                [toEpochMs(r.reviewed_at), String(r.expense_id)],
+              );
+            }
             break;
 
           case 'supplier':
@@ -511,6 +544,9 @@ export class AppDatabase {
               ],
             );
             break;
+        }
+        if (r.op_id) {
+          await tx.runAsync(`DELETE FROM outbox WHERE op_id = ?;`, [String(r.op_id)]);
         }
       }
     });

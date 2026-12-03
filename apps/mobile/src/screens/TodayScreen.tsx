@@ -12,6 +12,8 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Modal,
+  FlatList,
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
@@ -28,6 +30,7 @@ import { useCan } from '../hooks/useCan';
 import { SalesMonthlyGraph } from '../components/analytics/SalesMonthlyGraph';
 import { JellyButton, TactilePressable } from '../components/common/TactilePressable';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
+import type { PurchasedItemDetail } from '../db/repositories/interfaces/stock-purchase.interface';
 
 interface TodayScreenProps {
   onOpenSell?: () => void;
@@ -55,6 +58,29 @@ export function TodayScreen({
   const [udhaarMonth, setUdhaarMonth] = useState(() => new Date().getMonth() + 1);
   const [monthlyUdhaar, setMonthlyUdhaar] = useState<MonthlyUdhaarSummary | null>(null);
   const [showCashClose, setShowCashClose] = useState(false);
+  const [boughtModalTitle, setBoughtModalTitle] = useState<string | null>(null);
+  const [boughtItems, setBoughtItems] = useState<PurchasedItemDetail[]>([]);
+
+  const handleOpenBoughtList = useCallback(
+    async (scope: 'DAY' | 'MONTH') => {
+      try {
+        const db = await getDatabase();
+        const now = Date.now();
+        const start =
+          scope === 'DAY'
+            ? summary?.startOfDayMs ?? now
+            : Date.UTC(new Date(now + 19_800_000).getUTCFullYear(), new Date(now + 19_800_000).getUTCMonth(), 1, 0, 0, 0) - 19_800_000;
+        const end = scope === 'DAY' ? summary?.endOfDayMs ?? now : now;
+        const rows = await db.stockPurchases.listPurchasedItemsBetween(start, end);
+        setBoughtItems(rows);
+        setBoughtModalTitle(scope === 'DAY' ? 'Items Bought Today' : 'Items Bought This Month');
+      } catch {
+        setBoughtItems([]);
+        setBoughtModalTitle(scope === 'DAY' ? 'Items Bought Today' : 'Items Bought This Month');
+      }
+    },
+    [summary?.startOfDayMs, summary?.endOfDayMs],
+  );
 
   const shop = useSessionStore((state) => state.shop);
   const canApproveStock = useCan('approve_stock');
@@ -107,6 +133,11 @@ export function TodayScreen({
   const creditRupees = summary ? (summary.creditSalesPaise / 100).toFixed(2) : '0.00';
   const paymentsRupees = summary ? (summary.paymentsReceivedPaise / 100).toFixed(2) : '0.00';
   const expensesRupees = summary ? (summary.expensesTotalPaise / 100).toFixed(2) : '0.00';
+  const monthlyExpensesRupees = summary ? (summary.monthlyExpensesPaise / 100).toFixed(2) : '0.00';
+  const dailyItemsBought = summary?.dailyItemsBoughtCount ?? 0;
+  const dailyPurchasesRupees = summary ? (summary.dailyPurchasesPaise / 100).toFixed(2) : '0.00';
+  const monthlyItemsBought = summary?.monthlyItemsBoughtCount ?? 0;
+  const monthlyPurchasesRupees = summary ? (summary.monthlyPurchasesPaise / 100).toFixed(2) : '0.00';
 
   const inboxAnim = useRef(new Animated.Value(1)).current;
 
@@ -334,9 +365,50 @@ export function TodayScreen({
               <Text style={styles.metricAmount}>₹{expensesRupees}</Text>
               <View style={styles.kpiSubRow}>
                 <View style={[styles.statusDot, { backgroundColor: theme.colors.financial.expense }]} />
-                <Text style={styles.metricSubAmber}>Shop spend</Text>
+                <Text style={styles.metricSubAmber}>Shop spend today</Text>
               </View>
             </View>
+
+            <View style={styles.metricCard}>
+              <Text style={styles.metricLabel}>Monthly Expenses</Text>
+              <Text style={styles.metricAmount}>₹{monthlyExpensesRupees}</Text>
+              <View style={styles.kpiSubRow}>
+                <View style={[styles.statusDot, { backgroundColor: theme.colors.financial.expense }]} />
+                <Text style={styles.metricSubAmber}>This month total</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.gridRow}>
+            <TactilePressable
+              deformMode="card"
+              containerStyle={{ flex: 1 }}
+              style={styles.metricCard}
+              onPress={() => handleOpenBoughtList('DAY')}
+              accessibilityLabel="View items bought today"
+            >
+              <Text style={styles.metricLabel}>Bought Today</Text>
+              <Text style={styles.metricAmount}>₹{dailyPurchasesRupees}</Text>
+              <View style={styles.kpiSubRow}>
+                <View style={[styles.statusDot, { backgroundColor: theme.colors.brand.accent }]} />
+                <Text style={styles.metricSubBlue}>{dailyItemsBought} items · View list</Text>
+              </View>
+            </TactilePressable>
+
+            <TactilePressable
+              deformMode="card"
+              containerStyle={{ flex: 1 }}
+              style={styles.metricCard}
+              onPress={() => handleOpenBoughtList('MONTH')}
+              accessibilityLabel="View items bought this month"
+            >
+              <Text style={styles.metricLabel}>Bought (Month)</Text>
+              <Text style={styles.metricAmount}>₹{monthlyPurchasesRupees}</Text>
+              <View style={styles.kpiSubRow}>
+                <View style={[styles.statusDot, { backgroundColor: theme.colors.brand.accent }]} />
+                <Text style={styles.metricSubBlue}>{monthlyItemsBought} items · View list</Text>
+              </View>
+            </TactilePressable>
           </View>
 
           {/* Monthly Udhaar Tracker (Stored & Viewed Separately Per Month) */}
@@ -490,6 +562,48 @@ export function TodayScreen({
           </View>
         </ScrollView>
       )}
+
+      {/* Items Bought List Modal */}
+      <Modal
+        visible={boughtModalTitle !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setBoughtModalTitle(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: theme.colors.surface.overlay, justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: theme.colors.surface.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '75%', padding: 20 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 17, fontWeight: '600', color: theme.colors.text.primary }}>{boughtModalTitle}</Text>
+              <TouchableOpacity onPress={() => setBoughtModalTitle(null)} style={{ padding: 6 }}>
+                <Text style={{ fontSize: 15, fontWeight: '600', color: theme.colors.brand.accent }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            {boughtItems.length === 0 ? (
+              <Text style={{ color: theme.colors.text.muted, textAlign: 'center', paddingVertical: 24 }}>
+                No purchased items recorded in this period.
+              </Text>
+            ) : (
+              <FlatList
+                data={boughtItems}
+                keyExtractor={(it) => `${it.id}-${it.at}`}
+                renderItem={({ item }) => (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: theme.colors.surface.divider }}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text.primary }}>{item.name}</Text>
+                      <Text style={{ fontSize: 12, color: theme.colors.text.muted }}>
+                        {item.quantity} · {new Date(item.at).toLocaleDateString()}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text.primary }}>
+                      {item.amount_paise > 0 ? `₹${(item.amount_paise / 100).toFixed(2)}` : 'Stock-In'}
+                    </Text>
+                  </View>
+                )}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* Quick Restock Modal */}
       <StockSheetModal
