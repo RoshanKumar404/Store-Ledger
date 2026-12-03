@@ -41,7 +41,7 @@ export class AuthError extends Error {
 /**
  * Resolves current server base URL from store or parameter.
  */
-function resolveServerUrl(override?: string): string {
+export function resolveServerUrl(override?: string): string {
   if (override) return override.replace(/\/+$/, '');
   const url = useSessionStore.getState().serverUrl;
   return url ? url.replace(/\/+$/, '') : 'https://kirana-ledger-test-server.onrender.com';
@@ -446,8 +446,16 @@ export async function authenticatedFetch(
       response = await fetch(url, { ...options, headers });
     } catch (refreshErr) {
       // Refresh failed; return original 401 response without modifying local database
-      return response;
+      if (response.status === 426) {
+    useSessionStore.getState().setUpgradeRequired(true);
+  }
+
+  return response;
     }
+  }
+
+  if (response.status === 426) {
+    useSessionStore.getState().setUpgradeRequired(true);
   }
 
   return response;
@@ -661,13 +669,19 @@ export async function resetStaffPin(id: string): Promise<{ tempPin: string }> {
  * Fetches owner audit log (§BE-33, §FE-37).
  */
 export async function getAuditLog(
-  cursor?: number,
-): Promise<{ entries: any[]; nextCursor?: number; hasMore: boolean }> {
+  cursor?: string | number,
+): Promise<{ entries: any[]; nextCursor?: string | number; hasMore: boolean }> {
   const baseUrl = resolveServerUrl();
   const url = cursor ? `${baseUrl}/audit?cursor=${cursor}` : `${baseUrl}/audit`;
   const res = await authenticatedFetch(url, { method: 'GET' });
   if (!res.ok) {
     throw await parseErrorResponse(res, 'Failed to load audit log.');
   }
-  return await res.json();
+  const data = await res.json();
+  const entries = data.entries ?? data.logs ?? [];
+  return {
+    entries,
+    nextCursor: data.nextCursor,
+    hasMore: Boolean(data.hasMore),
+  };
 }

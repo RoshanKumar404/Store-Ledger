@@ -25,31 +25,95 @@ async function getNativeSecureStore(): Promise<any> {
   }
   hasCheckedSecureStore = true;
 
-  // Never attempt native bridge in test runner or headless environments
   if (process.env.NODE_ENV === 'test') {
     return null;
   }
 
   try {
-    const mod = await import('expo-secure-store');
-    if (typeof mod.isAvailableAsync === 'function' && (await mod.isAvailableAsync())) {
-      cachedSecureStore = mod;
-      return mod;
+    const mod: any = require('expo-secure-store');
+    const api = typeof mod?.setItemAsync === 'function' ? mod : mod?.default;
+    if (typeof api?.setItemAsync === 'function' && typeof api?.getItemAsync === 'function') {
+      cachedSecureStore = api;
+      return api;
     }
-  } catch {
+  } catch (err) {
+    console.warn('[secure-store] expo-secure-store unavailable:', err);
     cachedSecureStore = null;
   }
   return cachedSecureStore;
 }
 
+let cachedFs: any = null;
+let hasCheckedFs = false;
+
+async function getNativeFileSystem(): Promise<{ fs: any; path: string } | null> {
+  if (process.env.NODE_ENV === 'test') return null;
+  if (!hasCheckedFs) {
+    hasCheckedFs = true;
+    try {
+      const mod: any = require('expo-file-system');
+      cachedFs = mod?.documentDirectory ? mod : mod?.default;
+    } catch (err) {
+      console.warn('[secure-store] expo-file-system unavailable:', err);
+      cachedFs = null;
+    }
+  }
+  const dir = cachedFs?.documentDirectory;
+  if (!dir) return null;
+  return { fs: cachedFs, path: `${dir}.kirana_session.json` };
+}
+
+let fileWriteQueue: Promise<void> = Promise.resolve();
+
+function withFileLock(fn: () => Promise<void>): Promise<void> {
+  const next = fileWriteQueue.then(fn, fn);
+  fileWriteQueue = next.catch(() => {});
+  return next;
+}
+
+async function readFileStore(): Promise<Record<string, string>> {
+  const ctx = await getNativeFileSystem();
+  if (!ctx) return {};
+  try {
+    const info = await ctx.fs.getInfoAsync(ctx.path);
+    if (!info.exists) return {};
+    const raw = await ctx.fs.readAsStringAsync(ctx.path);
+    return JSON.parse(raw) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+async function writeFileStore(data: Record<string, string>): Promise<void> {
+  const ctx = await getNativeFileSystem();
+  if (!ctx) return;
+  try {
+    await ctx.fs.writeAsStringAsync(ctx.path, JSON.stringify(data));
+  } catch {
+    // Ignore file fallback write error
+  }
+}
+
 /**
- * Low-level SecureStore setter with in-memory fallback.
+ * Low-level SecureStore setter with persistent FileSystem fallback on Android.
  */
 export async function setSecureItem(key: string, value: string): Promise<void> {
   const nativeStore = await getNativeSecureStore();
   if (nativeStore) {
-    await nativeStore.setItemAsync(key, value, {
-      keychainAccessible: nativeStore.AFTER_FIRST_UNLOCK,
+    try {
+      await nativeStore.setItemAsync(key, value, {
+        keychainAccessible: nativeStore.AFTER_FIRST_UNLOCK,
+      });
+    } catch {
+      // Fall through to persistent file fallback
+    }
+  }
+  const fsCtx = await getNativeFileSystem();
+  if (fsCtx) {
+    await withFileLock(async () => {
+      const map = await readFileStore();
+      map[key] = value;
+      await writeFileStore(map);
     });
   } else {
     inMemoryFallbackStore.set(key, value);
@@ -57,23 +121,45 @@ export async function setSecureItem(key: string, value: string): Promise<void> {
 }
 
 /**
- * Low-level SecureStore getter with in-memory fallback.
+ * Low-level SecureStore getter with persistent FileSystem fallback on Android.
  */
 export async function getSecureItem(key: string): Promise<string | null> {
   const nativeStore = await getNativeSecureStore();
   if (nativeStore) {
-    return await nativeStore.getItemAsync(key);
+    try {
+      const val = await nativeStore.getItemAsync(key);
+      if (val !== null && val !== undefined) return val;
+    } catch {
+      // Fall through to persistent file fallback
+    }
+  }
+  const fsCtx = await getNativeFileSystem();
+  if (fsCtx) {
+    const map = await readFileStore();
+    return map[key] ?? null;
   }
   return inMemoryFallbackStore.get(key) ?? null;
 }
 
 /**
- * Low-level SecureStore deleter with in-memory fallback.
+ * Low-level SecureStore deleter with persistent FileSystem fallback.
  */
 export async function deleteSecureItem(key: string): Promise<void> {
   const nativeStore = await getNativeSecureStore();
   if (nativeStore) {
-    await nativeStore.deleteItemAsync(key);
+    try {
+      await nativeStore.deleteItemAsync(key);
+    } catch {
+      // Ignore
+    }
+  }
+  const fsCtx = await getNativeFileSystem();
+  if (fsCtx) {
+    await withFileLock(async () => {
+      const map = await readFileStore();
+      delete map[key];
+      await writeFileStore(map);
+    });
   } else {
     inMemoryFallbackStore.delete(key);
   }

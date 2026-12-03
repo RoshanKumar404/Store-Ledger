@@ -5,7 +5,7 @@ import type { ProductWithStock } from '../db/repositories/interfaces/product.int
 export interface CartItem {
   productId: string;
   name: string;
-  unit: 'pc' | 'kg' | 'l';
+  unit: string;
   unitPricePaise: number;
   qtyMilli: number;
   stockMilli: number;
@@ -114,7 +114,7 @@ export function useCart(): UseCartResult {
     setItems((prev) =>
       prev.map((item) => {
         if (item.productId === productId) {
-          const defaultStep = item.unit === 'pc' ? 1000 : 250;
+          const defaultStep = 1000;
           const delta = stepMilli ?? defaultStep;
           const newQty = item.qtyMilli + delta;
           return {
@@ -133,7 +133,7 @@ export function useCart(): UseCartResult {
       const existing = prev.find((i) => i.productId === productId);
       if (!existing) return prev;
 
-      const defaultStep = existing.unit === 'pc' ? 1000 : 250;
+      const defaultStep = 1000;
       const delta = stepMilli ?? defaultStep;
       const newQty = existing.qtyMilli - delta;
 

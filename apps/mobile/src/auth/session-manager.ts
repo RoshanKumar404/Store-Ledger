@@ -20,10 +20,11 @@ export async function restoreSession(): Promise<RestoreResult> {
   try {
     const session = await getAuthSession();
 
-    if (session.accessToken && session.refreshToken && session.user && session.shop) {
-      // Hydrate Zustand session store
+    if (session.refreshToken && session.user && session.shop) {
+      // Hydrate Zustand session store even if accessToken is expired/missing;
+      // singleFlightRefresh regenerates tokens in background without logging out.
       useSessionStore.getState().setSession({
-        accessToken: session.accessToken,
+        accessToken: session.accessToken ?? '',
         refreshToken: session.refreshToken,
         user: session.user,
         shop: session.shop,

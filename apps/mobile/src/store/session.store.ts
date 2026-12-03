@@ -21,6 +21,13 @@ export interface ShopInfo {
 
 export type SyncChipState = 'ALL_SAVED' | 'WAITING' | 'SYNCING' | 'NEEDS_ATTENTION' | 'OFFLINE';
 
+export interface ConflictNoticeItem {
+  opId: string;
+  type: string;
+  fields: string[];
+  at: number;
+}
+
 export interface SessionState {
   // Connection and Configuration
   serverUrl: string;
@@ -33,14 +40,19 @@ export interface SessionState {
   shop: ShopInfo | null;
   isAuthenticated: boolean;
 
-  // Sync Diagnostics & Status Chip (§FE-15)
+  // Sync Diagnostics & Status Chip (§FE-15, §FE-16, §FE-17)
   syncStatus: SyncChipState;
   pendingOpsCount: number;
   lastSyncedAt: number | null;
+  upgradeRequired: boolean;
+  conflictNotices: ConflictNoticeItem[];
 
   // Actions
   setServerUrl: (url: string) => void;
   setOnlineStatus: (isOnline: boolean) => void;
+  setUpgradeRequired: (required: boolean) => void;
+  addConflictNotices: (notices: ConflictNoticeItem[]) => void;
+  clearConflictNotices: () => void;
   setSession: (params: {
     accessToken: string;
     refreshToken: string;
@@ -50,6 +62,7 @@ export interface SessionState {
   updateTokens: (accessToken: string, refreshToken?: string) => void;
   updateUser: (userUpdates: Partial<UserSession>) => void;
   setShopJoinCode: (joinCode: string) => void;
+  setShopName: (name: string) => void;
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) => void;
   clearSession: () => void;
 }
@@ -69,8 +82,19 @@ export const useSessionStore = create<SessionState>((set) => ({
   syncStatus: 'ALL_SAVED',
   pendingOpsCount: 0,
   lastSyncedAt: null,
+  upgradeRequired: false,
+  conflictNotices: [],
 
   setServerUrl: (url: string) => set({ serverUrl: url }),
+
+  setUpgradeRequired: (upgradeRequired: boolean) => set({ upgradeRequired }),
+
+  addConflictNotices: (notices: ConflictNoticeItem[]) =>
+    set((state) => ({
+      conflictNotices: [...notices, ...state.conflictNotices].slice(0, 20),
+    })),
+
+  clearConflictNotices: () => set({ conflictNotices: [] }),
 
   setOnlineStatus: (isOnline: boolean) =>
     set((state) => ({
@@ -101,6 +125,11 @@ export const useSessionStore = create<SessionState>((set) => ({
   setShopJoinCode: (joinCode: string) =>
     set((state) => ({
       shop: state.shop ? { ...state.shop, joinCode } : state.shop,
+    })),
+
+  setShopName: (name: string) =>
+    set((state) => ({
+      shop: state.shop ? { ...state.shop, name } : state.shop,
     })),
 
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) =>

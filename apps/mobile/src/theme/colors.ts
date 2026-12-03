@@ -1,21 +1,22 @@
 /**
- * Kirana Ledger Theme: Midnight Sapphire & Vivid Emerald
- * Clean slate-50 canvas (#F8FAFC), crisp pure white cards (#FFFFFF),
- * commanding midnight slate (#0F172A) brand primary, and vibrant cobalt & emerald accents.
+ * Kirana Ledger Theme: Deep Emerald Forest & Warm Gold / Cream
+ * Derived from modern financial & store ledger branding.
+ * Commanding Deep Emerald (#0D4838) primary, Warm Gold (#D97706 / #EAA827) highlights,
+ * crisp off-white canvas (#F4F7F6), and WCAG AA compliant typography.
  */
 
 export const colors = {
-  // Brand & Accent Colors (Midnight Slate & Royal Cobalt)
+  // Brand & Accent Colors (Deep Emerald & Warm Gold)
   brand: {
-    primary: '#0F172A', // Midnight Slate Ink
-    primaryDark: '#020617', // Deep Obsidian
-    primaryLight: '#EFF6FF', // Soft Ice Blue tint
-    accent: '#2563EB', // Royal Cobalt Blue
-    accentLight: '#DBEAFE', // Light Cobalt tint
-    accentDark: '#1D4ED8', // Deep Royal Blue
-    amber: '#D97706', // Warm Amber / Saffron
-    amberDark: '#B45309', // High contrast amber text
-    amberLight: '#FEF3C7', // Soft warm amber tint
+    primary: '#0D4838', // Deep Emerald Forest Green
+    primaryDark: '#062E24', // Deep Obsidian Emerald
+    primaryLight: '#E6F4F0', // Soft Ice Emerald tint
+    accent: '#059669', // Vivid Emerald Green
+    accentLight: '#D1FAE5', // Light Emerald tint
+    accentDark: '#047857', // Deep Royal Emerald
+    amber: '#D97706', // Warm Ledger Gold / Saffron
+    amberDark: '#B45309', // High contrast gold text
+    amberLight: '#FEF3C7', // Soft warm gold tint
   },
 
   // Financial & Operational Semantics (WCAG AA on #FFFFFF)
@@ -31,7 +32,7 @@ export const colors = {
   // Status Dots & Indicators
   status: {
     synced: '#10B981',
-    syncing: '#2563EB',
+    syncing: '#059669',
     offline: '#F59E0B',
     attention: '#F59E0B',
     error: '#EF4444',
@@ -40,33 +41,33 @@ export const colors = {
     outOfStock: '#EF4444',
   },
 
-  // Surfaces & Backgrounds (Crisp Slate Canvas + Pure White Cards)
+  // Surfaces & Backgrounds (Crisp Warm Canvas + Pure White Cards)
   surface: {
-    background: '#F8FAFC', // Slate 50 canvas
-    backgroundBottom: '#F8FAFC',
+    background: '#F4F7F6', // Off-white warm slate canvas
+    backgroundBottom: '#F4F7F6',
     card: '#FFFFFF',
-    cardWarm: '#FFFFFF',
+    cardWarm: '#FFFDF7', // Subtle warm cream touch for cards
     cardElevated: '#FFFFFF',
     input: '#F1F5F9', // Slate 100 raised surface
-    border: 'rgba(15, 23, 42, 0.08)',
-    borderLight: 'rgba(15, 23, 42, 0.05)',
-    divider: 'rgba(15, 23, 42, 0.08)',
-    overlay: 'rgba(15, 23, 42, 0.50)',
-    tabTrack: '#F1F5F9',
+    border: 'rgba(13, 72, 56, 0.10)',
+    borderLight: 'rgba(13, 72, 56, 0.05)',
+    divider: 'rgba(13, 72, 56, 0.08)',
+    overlay: 'rgba(6, 46, 36, 0.55)',
+    tabTrack: '#E6F4F0',
     tabPill: '#FFFFFF',
   },
 
   // Border shortcut
   border: {
-    subtle: 'rgba(15, 23, 42, 0.06)',
-    default: 'rgba(15, 23, 42, 0.10)',
+    subtle: 'rgba(13, 72, 56, 0.06)',
+    default: 'rgba(13, 72, 56, 0.12)',
   },
 
-  // Bottom Navigation Bar (Midnight Slate Dock + Royal Blue Active Pill)
+  // Bottom Navigation Bar (Deep Emerald Dock + Vivid Emerald Active Pill)
   dock: {
-    background: '#0F172A',
-    backgroundGradientEnd: '#0F172A',
-    activePill: '#2563EB',
+    background: '#062E24',
+    backgroundGradientEnd: '#062E24',
+    activePill: '#059669',
     activeText: '#FFFFFF',
     inactiveText: '#94A3B8',
   },
@@ -74,11 +75,11 @@ export const colors = {
   // Text & Typography Contrast (WCAG AA+)
   text: {
     primary: '#0F172A',
-    secondary: '#475569',
-    muted: '#94A3B8',
+    secondary: '#334155',
+    muted: '#64748B',
     inverse: '#FFFFFF',
-    brand: '#0F172A',
-    accent: '#2563EB',
+    brand: '#0D4838',
+    accent: '#059669',
   },
 } as const;
 
