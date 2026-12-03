@@ -25,6 +25,7 @@ import {
   SaleReviewPayloadSchema,
   StockReviewPayloadSchema,
   CashClosePayloadSchema,
+  ExportLogPayloadSchema,
 } from './ops.js';
 
 export const PushOpSchema = z.discriminatedUnion('type', [
@@ -182,6 +183,13 @@ export const PushOpSchema = z.discriminatedUnion('type', [
       payload: CashClosePayloadSchema,
     })
     .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.EXPORT_LOG),
+      payload: ExportLogPayloadSchema,
+    })
+    .strict(),
 ]);
 
 export type PushOp = z.infer<typeof PushOpSchema>;
@@ -215,6 +223,8 @@ export const OpResultSchema = z
         REJECT_REASON.INVALID_TRANSITION,
         REJECT_REASON.NOT_FOUND_IN_SHOP,
         REJECT_REASON.ACCOUNT_DISABLED,
+        REJECT_REASON.BILL_NO_TAKEN,
+        REJECT_REASON.CUSTOMER_NO_TAKEN,
       ])
       .optional(),
     conflicts: z.array(z.string()).optional(),
@@ -268,6 +278,8 @@ export const PULL_ENTITIES = [
   'cash_close',
   'audit_log',
   'stock_request',
+  'shop_profile',
+  'user_directory',
 ] as const;
 
 export type PullEntity = (typeof PULL_ENTITIES)[number];

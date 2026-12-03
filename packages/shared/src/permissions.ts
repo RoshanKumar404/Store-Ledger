@@ -92,6 +92,7 @@ export const OP_PERMISSIONS: Record<OpType, PermissionCheck> = {
   CASH_CLOSE: { type: 'ALWAYS_STAFF' },
   STOCK_REQUEST_CREATE: { type: 'FLAG', flag: 'stock_propose', roles: ['SALESMAN', 'STOREMAN'] },
   STOCK_REQUEST_DECIDE: { type: 'ROLE_OWNER' },
+  EXPORT_LOG: { type: 'ROLE_OWNER' },
 };
 
 /**
@@ -121,7 +122,7 @@ export const ENTITY_VISIBILITY = {
   },
   customer: {
     OWNER: 'ALL',
-    SALESMAN: ['id', 'name', 'phone', 'deleted_at'],
+    SALESMAN: ['id', 'customer_no', 'name', 'phone', 'deleted_at'],
     STOREMAN: 'NONE',
   },
   customer_balance: {
@@ -209,6 +210,16 @@ export const ENTITY_VISIBILITY = {
     SALESMAN: 'OWN_ONLY',
     STOREMAN: 'OWN_ONLY',
   },
+  shop_profile: {
+    OWNER: 'ALL',
+    SALESMAN: 'ALL',
+    STOREMAN: 'ALL',
+  },
+  user_directory: {
+    OWNER: 'ALL',
+    SALESMAN: 'OWN_ONLY',
+    STOREMAN: 'OWN_ONLY',
+  },
 } as const;
 
 export type UserAction =
@@ -221,7 +232,8 @@ export type UserAction =
   | 'day_close'
   | 'verify_sales'
   | 'approve_stock'
-  | 'approve_expenses';
+  | 'approve_expenses'
+  | 'export';
 
 /**
  * Universal capability check (§2.4)
@@ -258,6 +270,7 @@ export function can(user: UserContext | null | undefined, action: UserAction): b
     case 'verify_sales':
     case 'approve_stock':
     case 'approve_expenses':
+    case 'export':
       return false; // Owner only (§2.1)
 
     case 'day_close':

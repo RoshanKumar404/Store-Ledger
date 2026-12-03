@@ -234,6 +234,9 @@ pnpm --filter @kirana/sync-core test
 
 # Run server security test suite (BOLA, SQLi, Rate Limiting, Grace Window)
 pnpm --filter @kirana/server test:security
+
+# Run end-to-end Maestro offline-sale & sync flow on a connected Android device
+maestro test .maestro/offline-sale-sync.yaml
 ```
 
 ---

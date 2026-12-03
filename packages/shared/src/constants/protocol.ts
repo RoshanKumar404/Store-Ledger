@@ -23,7 +23,13 @@ export const REJECT_REASON = {
   INVALID_TRANSITION: 'INVALID_TRANSITION',
   NOT_FOUND_IN_SHOP: 'NOT_FOUND_IN_SHOP',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+  BILL_NO_TAKEN: 'BILL_NO_TAKEN',
+  CUSTOMER_NO_TAKEN: 'CUSTOMER_NO_TAKEN',
 } as const;
+
+export const BILL_NO_REGEX = /^D[0-9]{1,2}-[0-9]{6,9}$/;
+export const CUSTOMER_NO_REGEX = /^D[0-9]{1,2}-C[0-9]{4,9}$/;
+export const GSTIN_REGEX = /^[0-9A-Z]{15}$/;
 
 export type RejectReason = (typeof REJECT_REASON)[keyof typeof REJECT_REASON];
 

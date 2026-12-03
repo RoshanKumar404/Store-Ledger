@@ -1,0 +1,15 @@
+appId: com.storeledger.app
+---
+- launchApp
+- assertVisible: "Sell"
+- toggleAirplaneMode
+- tapOn: "Sell"
+- tapOn:
+    text: "Maggi.*"
+- tapOn: "Complete Sale"
+- assertVisible: "Bill .*"
+- tapOn: "Done"
+- toggleAirplaneMode
+- tapOn: "Go back"
+- tapOn: "Sync Health"
+- assertVisible: "Pending Ops: 0"

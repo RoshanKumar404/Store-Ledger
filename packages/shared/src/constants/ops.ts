@@ -26,12 +26,13 @@ export const OP_TYPES = {
   STOCK_REVIEW: 'STOCK_REVIEW',
   EXPENSE_REVIEW: 'EXPENSE_REVIEW',
   CASH_CLOSE: 'CASH_CLOSE',
+  EXPORT_LOG: 'EXPORT_LOG',
 } as const;
 
 export type OpType = (typeof OP_TYPES)[keyof typeof OP_TYPES];
 
-export const PRODUCT_UNITS = ['pc', 'kg', 'l'] as const;
-export type ProductUnit = (typeof PRODUCT_UNITS)[number];
+export const PRODUCT_UNITS = ['pc', 'kg', 'l', 'g', 'ml', 'pkt', 'box', 'bottle', 'doz', 'm'] as const;
+export type ProductUnit = (typeof PRODUCT_UNITS)[number] | (string & {});
 
 export const PAYMENT_MODES = ['CASH', 'UPI', 'CREDIT'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];

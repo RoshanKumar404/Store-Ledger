@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  PRODUCT_UNITS,
   PAYMENT_MODES,
   STOCK_REASONS,
   LEDGER_REASONS,
@@ -11,7 +10,7 @@ import {
   EXPENSE_PAID_FROM,
   SUPPLIER_PAYMENT_METHODS,
 } from '../constants/ops.js';
-import { LIMITS } from '../constants/protocol.js';
+import { LIMITS, BILL_NO_REGEX, CUSTOMER_NO_REGEX, GSTIN_REGEX } from '../constants/protocol.js';
 
 // ==========================================
 // 1. PRODUCT OPS
@@ -21,7 +20,7 @@ export const ProductCreatePayloadSchema = z
   .object({
     id: z.string().uuid(),
     name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH),
-    unit: z.enum(PRODUCT_UNITS),
+    unit: z.string().trim().min(1).max(20),
     price_paise: z.number().int().min(0).max(LIMITS.MAX_PRICE_PAISE),
     low_stock_milli: z.number().int().min(0).max(LIMITS.MAX_QUANTITY_MILLI).default(0),
     barcode: z.string().trim().max(LIMITS.BARCODE_MAX_LENGTH).nullable().optional(),
@@ -33,7 +32,7 @@ export type ProductCreatePayload = z.infer<typeof ProductCreatePayloadSchema>;
 export const ProductPatchFieldsSchema = z
   .object({
     name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH).optional(),
-    unit: z.enum(PRODUCT_UNITS).optional(),
+    unit: z.string().trim().min(1).max(20).optional(),
     price_paise: z.number().int().min(0).max(LIMITS.MAX_PRICE_PAISE).optional(),
     low_stock_milli: z.number().int().min(0).max(LIMITS.MAX_QUANTITY_MILLI).optional(),
     barcode: z.string().trim().max(LIMITS.BARCODE_MAX_LENGTH).nullable().optional(),
@@ -69,6 +68,7 @@ export type ProductDeletePayload = z.infer<typeof ProductDeletePayloadSchema>;
 export const CustomerCreatePayloadSchema = z
   .object({
     id: z.string().uuid(),
+    customer_no: z.string().regex(CUSTOMER_NO_REGEX).nullable().optional(),
     name: z.string().trim().min(LIMITS.NAME_MIN_LENGTH).max(LIMITS.NAME_MAX_LENGTH),
     phone: z.string().trim().max(LIMITS.PHONE_MAX_LENGTH).nullable().optional(),
   })
@@ -159,6 +159,7 @@ export const CreateSalePayloadSchema = z
     sale: z
       .object({
         id: z.string().uuid(),
+        bill_no: z.string().regex(BILL_NO_REGEX).nullable().optional(),
         customer_id: z.string().uuid().nullable().optional(),
         total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
         payment: z.enum(PAYMENT_MODES),
@@ -172,6 +173,33 @@ export const CreateSalePayloadSchema = z
   .strict();
 
 export type CreateSalePayload = z.infer<typeof CreateSalePayloadSchema>;
+
+export const ExportLogPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    dataset: z.enum(['BILLS', 'BILL_ITEMS', 'UDHAAR', 'STOCK', 'EXPENSES', 'PURCHASES']),
+    from_ms: z.number().int().nullable().optional(),
+    to_ms: z.number().int().nullable().optional(),
+    row_count: z.number().int().nonnegative(),
+    exported_at: z.number().int(),
+  })
+  .strict();
+
+export type ExportLogPayload = z.infer<typeof ExportLogPayloadSchema>;
+
+export const ShopProfilePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    address: z.string().trim().max(200).nullable().optional(),
+    phone: z.string().trim().max(20).nullable().optional(),
+    gstin: z.string().trim().regex(GSTIN_REGEX, 'GSTIN must be 15 uppercase alphanumeric characters').nullable().optional(),
+    bill_footer: z.string().trim().max(120).nullable().optional(),
+    bill_show_staff: z.boolean().optional(),
+    bill_width: z.enum(['MM80', 'A4']).optional(),
+  })
+  .strict();
+
+export type ShopProfilePatch = z.infer<typeof ShopProfilePatchSchema>;
 
 // ==========================================
 // 4. STOCK & PAYMENT OPS
