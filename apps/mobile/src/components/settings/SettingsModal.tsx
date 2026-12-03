@@ -11,6 +11,7 @@ import {
   Alert,
   Switch,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { theme } from '../../theme/tokens';
 import { useSessionStore } from '../../store/session.store';
 import { useCan } from '../../hooks/useCan';
@@ -23,6 +24,7 @@ import {
   deactivateStaff,
   reactivateStaff,
   resetStaffPin,
+  deleteStaff,
   getAuditLog,
 } from '../../api/auth.api';
 import type { StaffMember } from '@kirana/shared';
@@ -160,6 +162,28 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to reset PIN.');
     }
+  };
+
+  const handleDeleteStaff = (member: StaffMember) => {
+    Alert.alert(
+      'Delete Staff',
+      `Remove ${member.name || member.username} (@${member.username}) permanently?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteStaff(member.id);
+              await loadStaff();
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Failed to delete staff member.');
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleOpenAudit = async () => {
@@ -314,8 +338,13 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
             {/* Modal Header */}
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Settings</Text>
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
-                <Text style={styles.closeBtnText}>✕</Text>
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeBtn}
+                activeOpacity={0.7}
+                accessibilityLabel="Close settings"
+              >
+                <Ionicons name="close" size={20} color={theme.colors.text.primary} />
               </TouchableOpacity>
             </View>
 
@@ -344,20 +373,23 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     <TouchableOpacity
                       style={styles.auditLogLink}
                       onPress={handleOpenAudit}
+                      accessibilityLabel="Open audit log"
                     >
-                      <Text style={styles.auditLogLinkText}>Audit Log ›</Text>
+                      <Ionicons name="receipt-outline" size={18} color={theme.colors.brand.accent} />
                     </TouchableOpacity>
                   </View>
 
                   <TouchableOpacity
-                    style={styles.createInviteBtn}
+                    style={[styles.createInviteBtn, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
                     onPress={() => {
                       setGeneratedCode(null);
                       setShowInviteModal(true);
                     }}
                     activeOpacity={0.8}
+                    accessibilityLabel="Create staff invite code"
                   >
-                    <Text style={styles.createInviteBtnText}>+ Create Staff Invite Code</Text>
+                    <Ionicons name="person-add-outline" size={16} color={theme.colors.text.inverse} />
+                    <Text style={styles.createInviteBtnText}>Invite Staff</Text>
                   </TouchableOpacity>
 
                   {staffList.length > 0 ? (
@@ -377,24 +409,37 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                             <TouchableOpacity
                               style={styles.staffActionBtn}
                               onPress={() => openEditPermissions(member)}
+                              accessibilityLabel={`Edit permissions for ${member.name || member.username}`}
                             >
-                              <Text style={styles.staffActionBtnText}>Permissions</Text>
+                              <Ionicons name="options-outline" size={16} color={theme.colors.text.primary} />
                             </TouchableOpacity>
 
                             <TouchableOpacity
                               style={styles.staffActionBtn}
                               onPress={() => handleResetPin(member)}
+                              accessibilityLabel={`Reset PIN for ${member.name || member.username}`}
                             >
-                              <Text style={styles.staffActionBtnText}>Reset PIN</Text>
+                              <Ionicons name="key-outline" size={16} color={theme.colors.text.primary} />
                             </TouchableOpacity>
 
                             <TouchableOpacity
                               style={[styles.staffActionBtn, member.active ? styles.staffActionDeactivate : styles.staffActionReactivate]}
                               onPress={() => handleToggleActive(member)}
+                              accessibilityLabel={member.active ? `Deactivate ${member.name || member.username}` : `Activate ${member.name || member.username}`}
                             >
-                              <Text style={[styles.staffActionBtnText, member.active ? styles.deactivateText : styles.reactivateText]}>
-                                {member.active ? 'Deactivate' : 'Activate'}
-                              </Text>
+                              <Ionicons
+                                name={member.active ? 'pause-circle-outline' : 'play-circle-outline'}
+                                size={16}
+                                color={member.active ? theme.colors.brand.amberDark : theme.colors.financial.sales}
+                              />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              style={[styles.staffActionBtn, styles.staffActionDeactivate]}
+                              onPress={() => handleDeleteStaff(member)}
+                              accessibilityLabel={`Delete ${member.name || member.username}`}
+                            >
+                              <Ionicons name="trash-outline" size={16} color={theme.colors.financial.expense} />
                             </TouchableOpacity>
                           </View>
                         </View>
@@ -410,18 +455,24 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
               {canExport ? (
                 <View style={styles.sectionCard}>
                   <Text style={styles.sectionLabel}>SHOP & DATA MANAGEMENT</Text>
-                  <TouchableOpacity
-                    style={styles.createInviteBtn}
-                    onPress={() => setShowShopProfile(true)}
-                  >
-                    <Text style={styles.createInviteBtnText}>Edit Shop & Bill Profile</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.createInviteBtn, { marginTop: 8, backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' }]}
-                    onPress={() => setShowExportModal(true)}
-                  >
-                    <Text style={[styles.createInviteBtnText, { color: '#0F172A' }]}>Export Data (CSV)</Text>
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <TouchableOpacity
+                      style={[styles.createInviteBtn, { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
+                      onPress={() => setShowShopProfile(true)}
+                      accessibilityLabel="Edit shop and bill profile"
+                    >
+                      <Ionicons name="storefront-outline" size={16} color={theme.colors.text.inverse} />
+                      <Text style={styles.createInviteBtnText}>Profile</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.createInviteBtn, { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: theme.colors.surface.input, borderColor: theme.colors.border.default }]}
+                      onPress={() => setShowExportModal(true)}
+                      accessibilityLabel="Export CSV data"
+                    >
+                      <Ionicons name="download-outline" size={16} color={theme.colors.text.primary} />
+                      <Text style={[styles.createInviteBtnText, { color: theme.colors.text.primary }]}>Export</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               ) : null}
 

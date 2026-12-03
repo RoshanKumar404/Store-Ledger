@@ -264,6 +264,34 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   });
 
   /**
+   * DELETE /staff/:id
+   * Permanently removes a non-owner staff member and revokes their tokens.
+   */
+  app.delete('/staff/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const owner = request.user!;
+
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM refresh_token WHERE user_id = $1', [id]);
+      const res = await client.query(
+        'DELETE FROM app_user WHERE shop_id = $1 AND id = $2 AND role <> \'OWNER\'',
+        [owner.shopId, id],
+      );
+      if (res.rowCount === 0) {
+        throw new NotFoundError('Staff member not found');
+      }
+
+      await client.query(
+        `INSERT INTO audit_log (shop_id, actor_id, action, entity, entity_id, meta)
+         VALUES ($1, $2, 'STAFF_DELETE', 'app_user', $3, '{}'::jsonb)`,
+        [owner.shopId, owner.id, id],
+      );
+    });
+
+    return reply.code(200).send({ success: true });
+  });
+
+  /**
    * GET /audit (§BE-25, §BE-33)
    * Keyset-paged audit log, newest first.
    */

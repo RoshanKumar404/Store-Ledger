@@ -62,6 +62,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
       try {
         await staffLogin({ username: u, pin: p });
         if (onSuccess) onSuccess();
+        else router.replace('/');
       } catch (err: any) {
         setErrorMessage(formatHumanErrorMessage(err?.message, 'Staff login failed. Please check username and PIN.'));
       } finally {
@@ -92,6 +93,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
       try {
         await joinStaff({ code, name, pin: p });
         if (onSuccess) onSuccess();
+        else router.replace('/');
       } catch (err: any) {
         setErrorMessage(formatHumanErrorMessage(err?.message, 'Staff join failed. Please check your invite code.'));
       } finally {

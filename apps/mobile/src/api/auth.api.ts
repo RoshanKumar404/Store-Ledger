@@ -706,6 +706,19 @@ export async function resetStaffPin(id: string): Promise<{ tempPin: string }> {
 }
 
 /**
+ * Permanently deletes a staff member.
+ */
+export async function deleteStaff(id: string): Promise<void> {
+  const baseUrl = resolveServerUrl();
+  const res = await authenticatedFetch(`${baseUrl}/staff/${id}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res, 'Failed to delete staff member.');
+  }
+}
+
+/**
  * Fetches owner audit log (§BE-33, §FE-37).
  */
 export async function getAuditLog(

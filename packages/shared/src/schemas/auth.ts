@@ -79,24 +79,28 @@ export const AuthResponseSchema = z
     accessToken: z.string(),
     refreshToken: z.string(),
     expiresIn: z.number().int().positive(),
-    user: z.object({
-      id: z.string().uuid(),
-      shopId: z.string().uuid(),
-      email: z.string().email().nullable().optional(),
-      username: z.string().nullable().optional(),
-      name: z.string().optional(),
-      role: z.enum(USER_ROLES),
-      permissions: PermissionFlagsSchema.optional(),
-      version: z.number().int().nonnegative().optional(),
-    }),
-    shop: z.object({
-      id: z.string().uuid(),
-      name: z.string(),
-      joinCode: z.string().optional(),
-    }),
+    user: z
+      .object({
+        id: z.string().uuid(),
+        shopId: z.string().uuid(),
+        email: z.string().email().nullable().optional(),
+        username: z.string().nullable().optional(),
+        name: z.string().nullable().optional(),
+        role: z.enum(USER_ROLES),
+        permissions: PermissionFlagsSchema.nullable().optional(),
+        version: z.number().int().nonnegative().optional(),
+      })
+      .passthrough(),
+    shop: z
+      .object({
+        id: z.string().uuid(),
+        name: z.string(),
+        joinCode: z.string().nullable().optional(),
+      })
+      .passthrough(),
     deviceCode: z.string().nullable().optional(),
   })
-  .strict();
+  .passthrough();
 
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
 
