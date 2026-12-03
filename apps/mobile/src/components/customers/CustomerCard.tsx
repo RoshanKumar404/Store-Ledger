@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     borderColor: '#FDE68A',
   },
   balancePillSettled: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderWidth: 1,
     borderColor: '#A7F3D0',
   },
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
     color: '#B45309',
   },
   balanceLabelSettled: {
-    color: '#047857',
+    color: '#9A3412',
   },
   ledgerButton: {
     paddingHorizontal: 10,

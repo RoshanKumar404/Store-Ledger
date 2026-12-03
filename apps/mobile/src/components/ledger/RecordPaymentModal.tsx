@@ -410,7 +410,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text.secondary,
   },
   quickChipFull: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: '#A7F3D0',
   },
   quickChipFullText: {
@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   modeChipActive: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: theme.colors.brand.primary,
   },
   modeChipText: {

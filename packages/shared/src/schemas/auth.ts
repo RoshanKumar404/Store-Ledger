@@ -94,6 +94,7 @@ export const AuthResponseSchema = z
       name: z.string(),
       joinCode: z.string().optional(),
     }),
+    deviceCode: z.string().nullable().optional(),
   })
   .strict();
 

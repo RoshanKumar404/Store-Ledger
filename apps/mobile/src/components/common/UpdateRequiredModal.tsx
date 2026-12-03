@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   safeBox: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
   safeBody: {
     fontSize: 12,
     lineHeight: 18,
-    color: '#047857',
+    color: '#9A3412',
   },
   primaryBtn: {
     backgroundColor: theme.colors.brand.primary,

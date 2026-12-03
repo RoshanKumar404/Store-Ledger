@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
     borderColor: '#FDE68A',
   },
   balanceCardSettled: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderColor: '#A7F3D0',
   },
   balanceLabel: {
@@ -466,7 +466,7 @@ const styles = StyleSheet.create({
     color: '#B45309',
   },
   balanceLabelSettled: {
-    color: '#047857',
+    color: '#9A3412',
   },
   balanceAmount: {
     fontSize: 24,
@@ -491,7 +491,7 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   recordPaymentActionBtnSettled: {
-    backgroundColor: '#059669',
+    backgroundColor: '#C2410C',
   },
   recordPaymentActionBtnText: {
     color: '#FFFFFF',
@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   reasonBadgePayment: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
   },
   reasonBadgeSale: {
     backgroundColor: '#FEF2F2',
@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reasonTextPayment: {
-    color: '#059669',
+    color: '#C2410C',
   },
   reasonTextSale: {
     color: '#DC2626',
@@ -617,7 +617,7 @@ const styles = StyleSheet.create({
     color: '#DC2626',
   },
   entryDeltaCredit: {
-    color: '#059669',
+    color: '#C2410C',
   },
   runningBalanceText: {
     fontSize: 11,

@@ -72,14 +72,46 @@ function buildHeaders(extra: Record<string, string> = {}): Record<string, string
   };
 }
 
+export function formatHumanErrorMessage(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const msgs = parsed
+          .map((item) => (typeof item?.message === 'string' ? item.message : null))
+          .filter(Boolean);
+        if (msgs.length > 0) return msgs.join(', ');
+      } else if (typeof parsed?.error?.message === 'string') {
+        return parsed.error.message;
+      } else if (typeof parsed?.message === 'string') {
+        return parsed.message;
+      }
+    } catch {
+      // Not valid JSON
+    }
+    return fallback;
+  }
+  return trimmed;
+}
+
 /**
- * Parses JSON error body conforming to `{ error: { code, message } }`.
+ * Parses JSON error body conforming to `{ error: { code, message } }` without leaking raw JSON.
  */
 async function parseErrorResponse(res: Response, fallbackMessage: string): Promise<AuthError> {
   try {
     const data = await res.json();
     if (data?.error?.message) {
-      return new AuthError(data.error.message, res.status, data.error.code);
+      return new AuthError(
+        formatHumanErrorMessage(data.error.message, fallbackMessage),
+        res.status,
+        data.error.code,
+      );
+    }
+    if (data?.message) {
+      return new AuthError(formatHumanErrorMessage(data.message, fallbackMessage), res.status);
     }
   } catch {
     // Non-JSON or empty response body
@@ -519,7 +551,11 @@ export async function joinStaff(params: {
   }
 
   const rawJson = await res.json();
-  const parsed = AuthResponseSchema.parse(rawJson);
+  const parsedRes = AuthResponseSchema.safeParse(rawJson);
+  if (!parsedRes.success) {
+    throw new AuthError('Unable to complete join. Please try again.', 500, 'SCHEMA_ERROR');
+  }
+  const parsed = parsedRes.data;
   await saveAuthSession(parsed);
   resetSyncEngine();
   await resetDatabaseInstance();
@@ -559,7 +595,11 @@ export async function staffLogin(params: {
   }
 
   const rawJson = await res.json();
-  const parsed = AuthResponseSchema.parse(rawJson);
+  const parsedStaffRes = AuthResponseSchema.safeParse(rawJson);
+  if (!parsedStaffRes.success) {
+    throw new AuthError('Unable to sign in with Staff PIN. Please try again.', 500, 'SCHEMA_ERROR');
+  }
+  const parsed = parsedStaffRes.data;
   await saveAuthSession(parsed);
   resetSyncEngine();
   await resetDatabaseInstance();

@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { theme } from '../theme/tokens';
-import { login, register, joinStaff, staffLogin, AuthError } from '../api/auth.api';
+import { login, register, joinStaff, staffLogin, AuthError, formatHumanErrorMessage } from '../api/auth.api';
 import { TactilePressable } from '../components/common/TactilePressable';
 
 interface AuthScreenProps {
@@ -63,7 +63,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
         await staffLogin({ username: u, pin: p });
         if (onSuccess) onSuccess();
       } catch (err: any) {
-        setErrorMessage(err.message || 'Staff login failed');
+        setErrorMessage(formatHumanErrorMessage(err?.message, 'Staff login failed. Please check username and PIN.'));
       } finally {
         setLoading(false);
       }
@@ -93,7 +93,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
         await joinStaff({ code, name, pin: p });
         if (onSuccess) onSuccess();
       } catch (err: any) {
-        setErrorMessage(err.message || 'Staff join failed');
+        setErrorMessage(formatHumanErrorMessage(err?.message, 'Staff join failed. Please check your invite code.'));
       } finally {
         setLoading(false);
       }
@@ -137,9 +137,9 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
       }
     } catch (err: any) {
       if (err instanceof AuthError) {
-        setErrorMessage(err.message);
+        setErrorMessage(formatHumanErrorMessage(err.message, 'Authentication failed.'));
       } else {
-        setErrorMessage(err?.message || 'Authentication failed. Please try again.');
+        setErrorMessage(formatHumanErrorMessage(err?.message, 'Authentication failed. Please try again.'));
       }
     } finally {
       setLoading(false);

@@ -26,8 +26,8 @@ export function getStatusChipStyles(
   let borderColor: string = isActive ? theme.colors.brand.primary : theme.colors.surface.border;
 
   if (variant === 'inStock') {
-    backgroundColor = isActive ? theme.colors.status.inStock : '#ECFDF5';
-    textColor = isActive ? theme.colors.text.primary : '#047857';
+    backgroundColor = isActive ? theme.colors.status.inStock : '#EFE9DF';
+    textColor = isActive ? theme.colors.text.primary : '#9A3412';
     borderColor = isActive ? theme.colors.status.inStock : theme.colors.surface.border;
   } else if (variant === 'lowStock') {
     backgroundColor = isActive ? theme.colors.status.lowStock : theme.colors.brand.amberLight;

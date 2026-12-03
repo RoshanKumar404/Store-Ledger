@@ -726,7 +726,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   syncDotGreen: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#16A34A',
   },
   syncDotAmber: {
     backgroundColor: '#F59E0B',

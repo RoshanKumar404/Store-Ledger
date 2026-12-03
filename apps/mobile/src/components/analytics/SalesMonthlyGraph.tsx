@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
   },
   monthBadge: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EFE9DF',
     borderWidth: 1,
     borderColor: '#A7F3D0',
     paddingHorizontal: 10,
@@ -648,7 +648,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#2563EB',
   },
   barFillPeak: {
-    backgroundColor: '#059669',
+    backgroundColor: '#C2410C',
   },
   barDayLabel: {
     fontSize: 9,
@@ -661,7 +661,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   barDayLabelPeak: {
-    color: '#059669',
+    color: '#C2410C',
     fontWeight: '800',
   },
   chartFooterNote: {
