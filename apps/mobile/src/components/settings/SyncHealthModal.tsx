@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
   },
   verifyToggleApproved: {
     backgroundColor: '#EFE9DF',
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
   },
   verifyToggleHeld: {
     backgroundColor: '#FEF3C7',
@@ -720,7 +720,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   verifyToggleTextApproved: {
-    color: '#065F46',
+    color: '#9A3412',
   },
   verifyToggleTextHeld: {
     color: '#92400E',

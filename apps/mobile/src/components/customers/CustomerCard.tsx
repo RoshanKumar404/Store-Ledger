@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#EFE9DF',
     borderWidth: 1,
     borderColor: '#BAE6FD',
     alignItems: 'center',
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
   avatarInitial: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#0369A1',
+    color: '#9A3412',
   },
   detailsGroup: {
     flex: 1,
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   balancePillSettled: {
     backgroundColor: '#EFE9DF',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
   },
   balanceAmount: {
     fontFamily: theme.typography.fontFamily.bold,
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
     color: '#92400E',
   },
   balanceAmountSettled: {
-    color: '#065F46',
+    color: '#9A3412',
   },
   balanceLabel: {
     fontSize: 10,

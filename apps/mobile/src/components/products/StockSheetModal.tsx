@@ -836,7 +836,7 @@ const styles = StyleSheet.create({
   quickChip: {
     backgroundColor: '#EFE9DF',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.pill,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -894,7 +894,7 @@ const styles = StyleSheet.create({
   previewCard: {
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.md,
     padding: 12,
     marginBottom: 16,
@@ -918,9 +918,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   auditNoticeCard: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFEDD5',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.md,
     padding: 12,
     marginBottom: 16,
@@ -928,7 +928,7 @@ const styles = StyleSheet.create({
   auditNoticeTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1E40AF',
+    color: '#9A3412',
     marginBottom: 4,
   },
   auditNoticeBody: {

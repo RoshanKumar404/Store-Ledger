@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
   },
   quickChipFull: {
     backgroundColor: '#EFE9DF',
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
   },
   quickChipFullText: {
     color: theme.colors.brand.primary,
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
   previewCard: {
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.md,
     padding: 12,
     marginBottom: 16,

@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   stockTextNormal: {
-    color: '#065F46',
+    color: '#9A3412',
   },
   stockTextLow: {
     color: '#991B1B',

@@ -516,7 +516,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                   activeOpacity={0.85}
                 >
                   {isSigningOut ? (
-                    <ActivityIndicator size="small" color="#0284C7" />
+                    <ActivityIndicator size="small" color="#C2410C" />
                   ) : (
                     <Text style={styles.signOutButtonText}>Sign Out</Text>
                   )}
@@ -885,7 +885,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#EFE9DF',
     borderWidth: 1,
     borderColor: '#BAE6FD',
     alignItems: 'center',
@@ -894,7 +894,7 @@ const styles = StyleSheet.create({
   avatarInitial: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#0284C7',
+    color: '#C2410C',
   },
   identityDetails: {
     flex: 1,
@@ -911,7 +911,7 @@ const styles = StyleSheet.create({
   },
   roleBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFEDD5',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
@@ -920,7 +920,7 @@ const styles = StyleSheet.create({
   roleText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: '#9A3412',
     letterSpacing: 0.5,
   },
   sectionCard: {
@@ -980,7 +980,7 @@ const styles = StyleSheet.create({
   statusBoxGreen: {
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#FDBA74',
   },
   statusBoxAmber: {
     backgroundColor: '#FFFBEB',
@@ -1182,7 +1182,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.md,
     alignItems: 'center',
     marginBottom: 8,
@@ -1229,7 +1229,7 @@ const styles = StyleSheet.create({
   },
   staffActionReactivate: {
     backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
+    borderColor: '#FDBA74',
   },
   deactivateText: {
     color: '#B91C1C',

@@ -195,7 +195,7 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
 
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>PEAK DAY</Text>
-              <Text style={[styles.kpiValue, { color: '#0284C7' }]}>
+              <Text style={[styles.kpiValue, { color: '#C2410C' }]}>
                 ₹{analytics ? analytics.highestDayRupees.toFixed(0) : '0'}
               </Text>
               <Text style={styles.kpiSub}>Day {analytics?.highestDayNumber ?? 1}</Text>
@@ -283,7 +283,7 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
                               top: cp.y,
                               width: 5,
                               height: fillH,
-                              backgroundColor: 'rgba(5, 150, 105, 0.12)',
+                              backgroundColor: 'rgba(194, 65, 12, 0.12)',
                             }}
                           />
                         );
@@ -358,9 +358,9 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
                                 height: dotSize,
                                 borderRadius: dotSize / 2,
                                 backgroundColor: isSelected
-                                  ? '#0284C7'
+                                  ? '#C2410C'
                                   : isPeak
-                                    ? '#0EA5E9'
+                                    ? '#EA580C'
                                     : hasSales
                                       ? theme.colors.brand.primary
                                       : '#CBD5E1',
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
   monthBadge: {
     backgroundColor: '#EFE9DF',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   monthBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#065F46',
+    color: '#9A3412',
   },
   monthPickerDrawer: {
     backgroundColor: '#F8FAFC',
@@ -580,9 +580,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFEDD5',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#FDBA74',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -591,16 +591,16 @@ const styles = StyleSheet.create({
   inspectionDayText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1E40AF',
+    color: '#9A3412',
   },
   inspectionBillsText: {
     fontSize: 11,
-    color: '#3B82F6',
+    color: '#EA580C',
   },
   inspectionAmountText: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#1D4ED8',
+    color: '#9A3412',
   },
   chartContainer: {
     height: 168,
@@ -645,7 +645,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#CBD5E1',
   },
   barFillSelected: {
-    backgroundColor: '#2563EB',
+    backgroundColor: '#C2410C',
   },
   barFillPeak: {
     backgroundColor: '#C2410C',
@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   barDayLabelSelected: {
-    color: '#2563EB',
+    color: '#C2410C',
     fontWeight: '800',
   },
   barDayLabelPeak: {

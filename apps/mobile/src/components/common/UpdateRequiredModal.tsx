@@ -114,13 +114,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
     marginBottom: 18,
   },
   safeTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#065F46',
+    color: '#9A3412',
     marginBottom: 4,
   },
   safeBody: {

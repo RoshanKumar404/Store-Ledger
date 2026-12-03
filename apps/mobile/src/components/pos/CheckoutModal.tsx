@@ -550,9 +550,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   quickCashChip: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFEDD5',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
   quickCashChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#2563EB',
+    color: '#C2410C',
   },
   changeDueCard: {
     flexDirection: 'row',
@@ -586,7 +586,7 @@ const styles = StyleSheet.create({
   upiNoticeCard: {
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.sm,
     padding: 14,
     marginBottom: 20,

@@ -394,8 +394,8 @@ export function AddTransactionModal({
                     recentStockPurchases.map((purchase) => (
                       <View key={purchase.id} style={styles.historyItemCard}>
                         <View style={styles.historyItemLeft}>
-                          <View style={[styles.categoryBadge, { backgroundColor: '#E0F2FE' }]}>
-                            <Text style={[styles.categoryBadgeText, { color: '#0369A1' }]}>
+                          <View style={[styles.categoryBadge, { backgroundColor: '#EFE9DF' }]}>
+                            <Text style={[styles.categoryBadgeText, { color: '#9A3412' }]}>
                               STOCK PURCHASE
                             </Text>
                           </View>
@@ -604,7 +604,7 @@ export function AddTransactionModal({
 
                 {/* Submit Button */}
                 <TouchableOpacity
-                  style={[styles.submitBtn, { backgroundColor: '#0284C7' }, loading && { opacity: 0.7 }]}
+                  style={[styles.submitBtn, { backgroundColor: '#C2410C' }, loading && { opacity: 0.7 }]}
                   onPress={handleSaveStockPurchase}
                   disabled={loading}
                   activeOpacity={0.88}
@@ -722,7 +722,7 @@ const styles = StyleSheet.create({
   historyToggleText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#0284C7',
+    color: '#C2410C',
   },
   cancelEditBtn: {
     backgroundColor: '#FEE2E2',
@@ -831,8 +831,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modeBtnActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#3B82F6',
+    backgroundColor: '#FFEDD5',
+    borderColor: '#EA580C',
   },
   modeBtnText: {
     fontSize: 12,
@@ -840,7 +840,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   modeBtnTextActive: {
-    color: '#2563EB',
+    color: '#C2410C',
     fontWeight: '700',
   },
   imageAttachCard: {
@@ -935,7 +935,7 @@ const styles = StyleSheet.create({
   },
   imageAttachedLabel: {
     fontSize: 11,
-    color: '#0284C7',
+    color: '#C2410C',
     fontStyle: 'italic',
     marginTop: 2,
   },
@@ -953,7 +953,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   editActionBtn: {
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#EFE9DF',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -961,7 +961,7 @@ const styles = StyleSheet.create({
   editActionText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#0284C7',
+    color: '#C2410C',
   },
   deleteActionBtn: {
     backgroundColor: '#FEE2E2',

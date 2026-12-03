@@ -657,15 +657,15 @@ const styles = StyleSheet.create({
   },
   quickStockBtn: {
     flex: 1,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FFEDD5',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#FDBA74',
     borderRadius: theme.radii.pill,
     paddingVertical: 6,
     alignItems: 'center',
   },
   quickStockBtnText: {
-    color: '#2563EB',
+    color: '#C2410C',
     fontSize: 13,
     fontWeight: '700',
   },

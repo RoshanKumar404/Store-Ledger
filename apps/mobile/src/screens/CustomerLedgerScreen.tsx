@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
   },
   balanceCardSettled: {
     backgroundColor: '#EFE9DF',
-    borderColor: '#A7F3D0',
+    borderColor: '#FDBA74',
   },
   balanceLabel: {
     fontSize: 11,
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
   },
   balanceAmountSettled: {
-    color: '#065F46',
+    color: '#9A3412',
   },
   summaryMetaText: {
     fontSize: 11,
