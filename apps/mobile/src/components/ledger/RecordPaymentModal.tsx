@@ -14,6 +14,7 @@ import {
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { LedgerService } from '../../services/ledger.service';
+import { runSyncCycle } from '../../services/sync.service';
 import type { CustomerWithBalance } from '../../db/repositories/interfaces/customer.interface';
 
 interface RecordPaymentModalProps {
@@ -35,12 +36,12 @@ export function RecordPaymentModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (visible && customer) {
+    if (visible && customer?.id) {
       setAmountRupeesInput('');
       setPaymentNote('Cash');
       setErrorMessage(null);
     }
-  }, [visible, customer]);
+  }, [visible, customer?.id]);
 
   const currentDueRupees = useMemo(() => {
     if (!customer) return 0;
@@ -88,6 +89,7 @@ export function RecordPaymentModal({
         refId: paymentNote.trim() || null,
       });
 
+      runSyncCycle().catch(() => {});
       onSuccess(result.newBalancePaise);
       onClose();
     } catch (err: any) {
@@ -143,15 +145,21 @@ export function RecordPaymentModal({
             </View>
           ) : null}
 
-          <ScrollView style={styles.contentBody} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.contentScroll}
+            contentContainerStyle={styles.contentBody}
+            keyboardShouldPersistTaps="handled"
+          >
             <Text style={styles.inputLabel}>Payment Amount Received (₹):</Text>
             <TextInput
               style={styles.amountInput}
               value={amountRupeesInput}
-              onChangeText={setAmountRupeesInput}
+              onChangeText={(text) => setAmountRupeesInput(text.replace(/[^0-9.]/g, ''))}
               keyboardType="decimal-pad"
-              placeholder="0.00"
-              autoFocus
+              placeholder="Enter amount (e.g. 100.00)"
+              placeholderTextColor="#94A3B8"
+              editable={!isSubmitting}
+              selectTextOnFocus
             />
 
             {/* Quick Amount Chips */}
@@ -177,6 +185,14 @@ export function RecordPaymentModal({
               ))}
             </View>
 
+            <TextInput
+              style={styles.noteInput}
+              value={paymentNote}
+              onChangeText={setPaymentNote}
+              placeholder="Payment reference or note (optional)"
+              placeholderTextColor="#94A3B8"
+            />
+
             {/* Payment Method / Reference */}
             <Text style={styles.subLabel}>Payment Mode / Note:</Text>
             <View style={styles.modeRow}>
@@ -200,6 +216,14 @@ export function RecordPaymentModal({
                 </TouchableOpacity>
               ))}
             </View>
+
+            <TextInput
+              style={styles.noteInput}
+              value={paymentNote}
+              onChangeText={setPaymentNote}
+              placeholder="Payment reference or note (optional)"
+              placeholderTextColor="#94A3B8"
+            />
 
             {/* Projected Remaining Balance Card */}
             {paymentPaise > 0 ? (
@@ -244,7 +268,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: theme.radii.lg,
     borderTopRightRadius: theme.radii.lg,
     maxHeight: '90%',
-    paddingBottom: Platform.OS === 'android' ? 24 : 36,
+    width: '100%',
+    paddingBottom: Platform.OS === 'android' ? 16 : 32,
   },
   headerBar: {
     flexDirection: 'row',
@@ -328,10 +353,13 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     fontWeight: '600',
   },
+  contentScroll: {
+    flexGrow: 0,
+  },
   contentBody: {
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 24,
+    paddingBottom: 32,
   },
   inputLabel: {
     fontSize: 13,
@@ -346,9 +374,20 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '800',
     color: theme.colors.brand.primary,
+  },
+  noteInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: theme.colors.text.primary,
+    marginBottom: 14,
   },
   quickChipsRow: {
     flexDirection: 'row',

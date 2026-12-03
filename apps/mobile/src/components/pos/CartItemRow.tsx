@@ -13,8 +13,8 @@ interface CartItemRowProps {
   onEditWeight?: (item: CartItem) => void;
 }
 
-function formatQtyInput(qtyMilli: number, unit: 'pc' | 'kg' | 'l'): string {
-  if (unit === 'pc') {
+function formatQtyInput(qtyMilli: number, unit: string): string {
+  if (['pc', 'pkt', 'box', 'bottle'].includes(unit)) {
     return String(Math.round(qtyMilli / 1000));
   }
   const qty = qtyMilli / 1000;
@@ -90,8 +90,8 @@ export const CartItemRow = React.memo(function CartItemRow({
 
   return (
     <View style={styles.container}>
-      {/* Product Details + Editable Selling Price */}
-      <View style={styles.detailsCol}>
+      {/* Top Row: Product Name + Unit Badge | Line Total + Remove */}
+      <View style={styles.topRow}>
         <View style={styles.titleRow}>
           <Text style={styles.productName} numberOfLines={1}>
             {item.name}
@@ -101,6 +101,20 @@ export const CartItemRow = React.memo(function CartItemRow({
           </View>
         </View>
 
+        <View style={styles.priceCol}>
+          <Text style={styles.lineTotalText}>₹{lineTotalRupees}</Text>
+          <TouchableOpacity
+            onPress={() => onRemove(item.productId)}
+            style={styles.removeBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.removeBtnText}>Remove</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Bottom Row: Editable Selling Price + Presets | Stepper + Direct Qty Input */}
+      <View style={styles.bottomRow}>
         <View style={styles.priceEditRow}>
           <Text style={styles.currencyPrefix}>₹</Text>
           <TextInput
@@ -124,50 +138,37 @@ export const CartItemRow = React.memo(function CartItemRow({
             </TouchableOpacity>
           ) : null}
         </View>
-      </View>
 
-      {/* Stepper + Direct Qty Input */}
-      <View style={styles.stepperContainer}>
-        <TouchableOpacity
-          style={styles.stepBtn}
-          onPress={() => onDecrement(item.productId)}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Text style={styles.stepBtnText}>-</Text>
-        </TouchableOpacity>
+        <View style={styles.stepperContainer}>
+          <TouchableOpacity
+            style={styles.stepBtn}
+            onPress={() => onDecrement(item.productId)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <Text style={styles.stepBtnText}>-</Text>
+          </TouchableOpacity>
 
-        <TextInput
-          style={styles.qtyInput}
-          value={qtyText}
-          onChangeText={handleQtyChange}
-          onFocus={() => setIsEditingQty(true)}
-          onBlur={handleQtyBlur}
-          keyboardType={item.unit === 'pc' ? 'number-pad' : 'decimal-pad'}
-          selectTextOnFocus
-          accessibilityLabel={`Quantity for ${item.name}`}
-        />
+          <TextInput
+            style={styles.qtyInput}
+            value={qtyText}
+            onChangeText={handleQtyChange}
+            onFocus={() => setIsEditingQty(true)}
+            onBlur={handleQtyBlur}
+            keyboardType={item.unit === 'pc' ? 'number-pad' : 'decimal-pad'}
+            selectTextOnFocus
+            accessibilityLabel={`Quantity for ${item.name}`}
+          />
 
-        <TouchableOpacity
-          style={styles.stepBtn}
-          onPress={() => onIncrement(item.productId)}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Text style={styles.stepBtnText}>+</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Line Total & Remove */}
-      <View style={styles.priceCol}>
-        <Text style={styles.lineTotalText}>₹{lineTotalRupees}</Text>
-        <TouchableOpacity
-          onPress={() => onRemove(item.productId)}
-          style={styles.removeBtn}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={styles.removeBtnText}>Remove</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.stepBtn}
+            onPress={() => onIncrement(item.productId)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <Text style={styles.stepBtnText}>+</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -180,21 +181,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 10,
+    ...theme.shadows.card,
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    ...theme.shadows.card,
+    gap: 8,
   },
-  detailsCol: {
-    flex: 1.2,
-    marginRight: 8,
-  },
-  titleRow: {
+  bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  titleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   productName: {
     fontFamily: theme.typography.fontFamily.semiBold,

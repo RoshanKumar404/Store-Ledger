@@ -12,10 +12,10 @@ interface ProductCardProps {
 /**
  * Format quantity in milli-units to user-facing unit string
  */
-function formatStockQuantity(qtyMilli: number, unit: 'pc' | 'kg' | 'l'): string {
-  if (unit === 'pc') {
+function formatStockQuantity(qtyMilli: number, unit: string): string {
+  if (['pc', 'pkt', 'box', 'bottle'].includes(unit)) {
     const pcs = Math.round(qtyMilli / 1000);
-    return `${pcs} pc`;
+    return `${pcs} ${unit}`;
   }
   const qty = (qtyMilli / 1000).toFixed(qtyMilli % 1000 === 0 ? 0 : 2);
   return `${qty} ${unit}`;

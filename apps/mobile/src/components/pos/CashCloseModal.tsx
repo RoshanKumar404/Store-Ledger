@@ -98,7 +98,7 @@ export function CashCloseModal({ visible, onClose }: CashCloseModalProps) {
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>Cash Day Close (रोकड़ मिलान)</Text>
+            <Text style={styles.title}>Cash Day Close</Text>
             <Text style={styles.subtitle}>
               {isOwner ? 'Review daily cash register reconciliations' : 'Blind cash register count entry'}
             </Text>

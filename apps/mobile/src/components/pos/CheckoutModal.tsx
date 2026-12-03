@@ -178,7 +178,7 @@ export function CheckoutModal({
           <View style={styles.sheetHeader}>
             <View>
               <Text style={styles.sheetTitle}>Checkout & Payment</Text>
-              <Text style={styles.sheetSubtitle}>भुगतान एवं रसीद</Text>
+              <Text style={styles.sheetSubtitle}>Payment & Receipt Details</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Text style={styles.closeBtnText}>Close</Text>

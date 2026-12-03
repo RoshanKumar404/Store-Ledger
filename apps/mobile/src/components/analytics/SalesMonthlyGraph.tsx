@@ -86,16 +86,15 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
 
   const canGoNext = !(selectedYear === currentYear && selectedMonth >= currentMonth);
 
-  const maxDailyRupees = analytics ? Math.max(analytics.highestDayRupees, 100) : 100;
   const isThisMonth = selectedYear === currentYear && selectedMonth === currentMonth;
 
   return (
     <View style={styles.container}>
       {/* Header & Month Navigator */}
       <View style={styles.headerRow}>
-        <View>
+        <View style={styles.titleCol}>
           <Text style={styles.title}>SALES REVENUE GRAPH</Text>
-          <Text style={styles.subtitle}>दैनिक बिक्री चार्ट एवं विश्लेषण</Text>
+          <Text style={styles.subtitle}>Daily Sales Chart & Analysis</Text>
         </View>
 
         <View style={styles.navControls}>
@@ -218,50 +217,189 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
             </View>
           ) : null}
 
-          {/* Bar Chart Container */}
+          {/* Sine-Wave Curve Chart Container */}
           <View style={styles.chartContainer}>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chartScrollContent}
             >
-              {analytics?.days.map((dp) => {
-                const isSelected = selectedDay?.day === dp.day;
-                const ratio = Math.min(dp.totalRupees / maxDailyRupees, 1);
-                // Minimum bar height 4px for zero, max 130px
-                const barHeight = dp.totalRupees > 0 ? Math.max(Math.round(ratio * 120), 10) : 4;
-                const isPeak = dp.day === analytics.highestDayNumber && dp.totalRupees > 0;
+              {(() => {
+                const days = analytics?.days ?? [];
+                if (days.length === 0) return null;
+
+                const COL_W = 28;
+                const CHART_H = 128;
+                const TOP_PAD = 18;
+                const BOT_PAD = 10;
+                const PLOT_H = CHART_H - TOP_PAD - BOT_PAD;
+                const totalW = days.length * COL_W;
+                const scaleMax = analytics && analytics.highestDayRupees > 0 ? analytics.highestDayRupees : 100;
+
+                const points = days.map((dp, idx) => {
+                  const ratio = Math.min(Math.max(dp.totalRupees / scaleMax, 0), 1);
+                  const x = idx * COL_W + COL_W / 2;
+                  const y = TOP_PAD + PLOT_H * (1 - ratio);
+                  return { x, y, dp };
+                });
+
+                // Build cosine-interpolated sine-wave curve segments between consecutive days
+                const SUB_STEPS = 6;
+                const curvePoints: Array<{ x: number; y: number }> = [];
+                for (let i = 0; i < points.length - 1; i++) {
+                  const p0 = points[i]!;
+                  const p1 = points[i + 1]!;
+                  for (let s = 0; s < SUB_STEPS; s++) {
+                    const mu = s / SUB_STEPS;
+                    const mu2 = (1 - Math.cos(mu * Math.PI)) / 2;
+                    curvePoints.push({
+                      x: p0.x + (p1.x - p0.x) * mu,
+                      y: p0.y * (1 - mu2) + p1.y * mu2,
+                    });
+                  }
+                }
+                const lastPt = points[points.length - 1]!;
+                curvePoints.push({ x: lastPt.x, y: lastPt.y });
 
                 return (
-                  <TouchableOpacity
-                    key={dp.day}
-                    style={styles.barColumn}
-                    onPress={() => setSelectedDay(dp)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.barTrack}>
-                      <View
-                        style={[
-                          styles.barFill,
-                          { height: barHeight },
-                          dp.totalRupees === 0 && styles.barFillZero,
-                          isSelected && styles.barFillSelected,
-                          isPeak && !isSelected && styles.barFillPeak,
-                        ]}
-                      />
+                  <View style={{ width: totalW, height: CHART_H + 24 }}>
+                    {/* Plot Canvas */}
+                    <View style={{ width: totalW, height: CHART_H, position: 'relative' }}>
+                      {/* Horizontal guide lines */}
+                      <View style={[styles.guideLine, { top: TOP_PAD }]} />
+                      <View style={[styles.guideLine, { top: TOP_PAD + PLOT_H / 2 }]} />
+                      <View style={[styles.guideLine, { top: TOP_PAD + PLOT_H }]} />
+
+                      {/* Soft area fill under the sine wave */}
+                      {curvePoints.map((cp, idx) => {
+                        const fillH = Math.max(TOP_PAD + PLOT_H - cp.y, 0);
+                        if (fillH <= 0) return null;
+                        return (
+                          <View
+                            key={`area-${idx}`}
+                            style={{
+                              position: 'absolute',
+                              left: cp.x - 2.5,
+                              top: cp.y,
+                              width: 5,
+                              height: fillH,
+                              backgroundColor: 'rgba(5, 150, 105, 0.12)',
+                            }}
+                          />
+                        );
+                      })}
+
+                      {/* Smooth sine-wave line segments */}
+                      {curvePoints.slice(0, -1).map((pA, idx) => {
+                        const pB = curvePoints[idx + 1]!;
+                        const dx = pB.x - pA.x;
+                        const dy = pB.y - pA.y;
+                        const len = Math.sqrt(dx * dx + dy * dy);
+                        const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+                        const midX = (pA.x + pB.x) / 2;
+                        const midY = (pA.y + pB.y) / 2;
+                        return (
+                          <View
+                            key={`seg-${idx}`}
+                            style={{
+                              position: 'absolute',
+                              left: midX - len / 2,
+                              top: midY - 1.5,
+                              width: len + 1,
+                              height: 3,
+                              borderRadius: 1.5,
+                              backgroundColor: theme.colors.brand.primary,
+                              transform: [{ rotate: `${angleDeg}deg` }],
+                            }}
+                          />
+                        );
+                      })}
+
+                      {/* Interactive day nodes */}
+                      {points.map(({ x, y, dp }) => {
+                        const isSelected = selectedDay?.day === dp.day;
+                        const isPeak = analytics && dp.day === analytics.highestDayNumber && dp.totalRupees > 0;
+                        const hasSales = dp.totalRupees > 0;
+                        const dotSize = isSelected ? 11 : hasSales ? 7 : 5;
+
+                        return (
+                          <TouchableOpacity
+                            key={`pt-${dp.day}`}
+                            onPress={() => setSelectedDay(dp)}
+                            activeOpacity={0.75}
+                            style={{
+                              position: 'absolute',
+                              left: x - 14,
+                              top: 0,
+                              width: 28,
+                              height: CHART_H,
+                              alignItems: 'center',
+                            }}
+                          >
+                            {isSelected && hasSales ? (
+                              <Text
+                                style={{
+                                  position: 'absolute',
+                                  top: Math.max(y - 16, 0),
+                                  fontSize: 9,
+                                  fontWeight: '700',
+                                  color: theme.colors.brand.primaryDark,
+                                }}
+                                numberOfLines={1}
+                              >
+                                ₹{dp.totalRupees.toFixed(0)}
+                              </Text>
+                            ) : null}
+                            <View
+                              style={{
+                                position: 'absolute',
+                                top: y - dotSize / 2,
+                                width: dotSize,
+                                height: dotSize,
+                                borderRadius: dotSize / 2,
+                                backgroundColor: isSelected
+                                  ? '#0284C7'
+                                  : isPeak
+                                    ? '#0EA5E9'
+                                    : hasSales
+                                      ? theme.colors.brand.primary
+                                      : '#CBD5E1',
+                                borderWidth: isSelected ? 2 : 1,
+                                borderColor: '#FFFFFF',
+                              }}
+                            />
+                          </TouchableOpacity>
+                        );
+                      })}
                     </View>
-                    <Text
-                      style={[
-                        styles.barDayLabel,
-                        isSelected && styles.barDayLabelSelected,
-                        isPeak && styles.barDayLabelPeak,
-                      ]}
-                    >
-                      {dp.day}
-                    </Text>
-                  </TouchableOpacity>
+
+                    {/* Day X-axis labels */}
+                    <View style={{ flexDirection: 'row', marginTop: 4 }}>
+                      {days.map((dp) => {
+                        const isSelected = selectedDay?.day === dp.day;
+                        const isPeak = analytics && dp.day === analytics.highestDayNumber && dp.totalRupees > 0;
+                        return (
+                          <TouchableOpacity
+                            key={`lbl-${dp.day}`}
+                            style={{ width: COL_W, alignItems: 'center' }}
+                            onPress={() => setSelectedDay(dp)}
+                          >
+                            <Text
+                              style={[
+                                styles.barDayLabel,
+                                isSelected && styles.barDayLabelSelected,
+                                isPeak && styles.barDayLabelPeak,
+                              ]}
+                            >
+                              {dp.day}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
                 );
-              })}
+              })()}
             </ScrollView>
           </View>
           <Text style={styles.chartFooterNote}>
@@ -293,7 +431,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 12,
+  },
+  titleCol: {
+    flex: 1,
+    minWidth: 140,
   },
   title: {
     fontSize: 12,
@@ -459,7 +603,7 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
   },
   chartContainer: {
-    height: 160,
+    height: 168,
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
     borderWidth: 1,
@@ -467,11 +611,17 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 4,
   },
+  guideLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
   chartScrollContent: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     paddingHorizontal: 6,
-    gap: 6,
   },
   barColumn: {
     alignItems: 'center',

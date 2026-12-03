@@ -28,13 +28,13 @@ interface AddTransactionModalProps {
 }
 
 const EXPENSE_CATEGORIES: { id: ExpenseCategory; label: string; sub: string }[] = [
-  { id: 'GODOWN', label: 'Godown', sub: 'गोदाम खर्च' },
-  { id: 'STAFF_SALARY', label: 'Staff Salary', sub: 'वेतन' },
-  { id: 'RENT', label: 'Shop Rent', sub: 'किराया' },
-  { id: 'ELECTRICITY', label: 'Electricity', sub: 'बिजली' },
-  { id: 'TRANSPORT', label: 'Transport', sub: 'भाड़ा' },
-  { id: 'TEA_FOOD', label: 'Tea / Food', sub: 'चाय नाश्ता' },
-  { id: 'OTHER', label: 'Other', sub: 'अन्य' },
+  { id: 'GODOWN', label: 'Godown', sub: 'Warehouse' },
+  { id: 'STAFF_SALARY', label: 'Staff Salary', sub: 'Payroll' },
+  { id: 'RENT', label: 'Shop Rent', sub: 'Rent' },
+  { id: 'ELECTRICITY', label: 'Electricity', sub: 'Utilities' },
+  { id: 'TRANSPORT', label: 'Transport', sub: 'Freight' },
+  { id: 'TEA_FOOD', label: 'Tea / Food', sub: 'Snacks' },
+  { id: 'OTHER', label: 'Other', sub: 'General' },
 ];
 
 export function AddTransactionModal({
@@ -284,7 +284,7 @@ export function AddTransactionModal({
               <Text style={styles.headerTitle}>
                 {editingExpenseId || editingStockId ? 'Edit Transaction' : 'Record Transaction'}
               </Text>
-              <Text style={styles.headerSub}>खर्च एवं नया स्टॉक भुगतान</Text>
+              <Text style={styles.headerSub}>Store Expense & Stock Purchase</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Text style={styles.closeBtnText}>X</Text>
@@ -302,7 +302,7 @@ export function AddTransactionModal({
               activeOpacity={0.8}
             >
               <Text style={[styles.tabBtnText, activeTab === 'EXPENSE' && styles.tabBtnTextActive]}>
-                Store Expense (खर्च)
+                Store Expense
               </Text>
             </TouchableOpacity>
 
@@ -316,7 +316,7 @@ export function AddTransactionModal({
                 activeOpacity={0.8}
               >
                 <Text style={[styles.tabBtnText, activeTab === 'STOCK_PAYMENT' && styles.tabBtnTextActive]}>
-                  New Stock Payment (स्टॉक खरीद)
+                  New Stock Payment
                 </Text>
               </TouchableOpacity>
             ) : null}
@@ -436,7 +436,7 @@ export function AddTransactionModal({
               /* TAB 1: STORE EXPENSE FORM */
               <View style={styles.formContainer}>
                 {/* Category Selection Chips */}
-                <Text style={styles.fieldLabel}>Choose Category / खर्च का प्रकार</Text>
+                <Text style={styles.fieldLabel}>Choose Category</Text>
                 <View style={styles.chipsRow}>
                   {EXPENSE_CATEGORIES.map((cat) => {
                     const isSelected = expenseCategory === cat.id;
@@ -459,7 +459,7 @@ export function AddTransactionModal({
                 </View>
 
                 {/* Title / Description */}
-                <Text style={styles.fieldLabel}>Title / विवरण *</Text>
+                <Text style={styles.fieldLabel}>Title *</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="e.g., Godown rent Oct, Staff salary Ramesh"
@@ -469,7 +469,7 @@ export function AddTransactionModal({
                 />
 
                 {/* Amount */}
-                <Text style={styles.fieldLabel}>Amount / राशि (₹) *</Text>
+                <Text style={styles.fieldLabel}>Amount (₹) *</Text>
                 <View style={styles.amountInputRow}>
                   <Text style={styles.currencyPrefix}>₹</Text>
                   <TextInput
@@ -483,7 +483,7 @@ export function AddTransactionModal({
                 </View>
 
                 {/* Payment Mode */}
-                <Text style={styles.fieldLabel}>Payment Mode / भुगतान माध्यम</Text>
+                <Text style={styles.fieldLabel}>Payment Mode</Text>
                 <View style={styles.modeRow}>
                   {(['CASH', 'UPI', 'BANK'] as const).map((mode) => (
                     <TouchableOpacity
@@ -498,14 +498,14 @@ export function AddTransactionModal({
                           expensePaymentMode === mode && styles.modeBtnTextActive,
                         ]}
                       >
-                        {mode === 'CASH' ? 'Cash (नकद)' : mode === 'UPI' ? 'UPI / QR' : 'Bank Transfer'}
+                        {mode === 'CASH' ? 'Cash' : mode === 'UPI' ? 'UPI / QR' : 'Bank Transfer'}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
 
                 {/* Note */}
-                <Text style={styles.fieldLabel}>Note / टिप्पणी (Optional)</Text>
+                <Text style={styles.fieldLabel}>Note (Optional)</Text>
                 <TextInput
                   style={[styles.input, { height: 60, textAlignVertical: 'top' }]}
                   placeholder="Additional remarks or bill details..."
@@ -526,7 +526,7 @@ export function AddTransactionModal({
                     <ActivityIndicator color="#FFFFFF" />
                   ) : (
                     <Text style={styles.submitBtnText}>
-                      {editingExpenseId ? 'Save Changes / खर्च अपडेट करें' : '+ Save Expense / खर्च जोड़ें'}
+                      {editingExpenseId ? 'Save Changes' : '+ Save Expense'}
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -535,7 +535,7 @@ export function AddTransactionModal({
               /* TAB 2: NEW STOCK PAYMENT FORM */
               <View style={styles.formContainer}>
                 {/* Supplier / Product Name */}
-                <Text style={styles.fieldLabel}>Supplier or Item Name / सप्लायर या उत्पाद का नाम *</Text>
+                <Text style={styles.fieldLabel}>Supplier or Item Name *</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="e.g., Raju Wholesale, Amul Dairy Supply"
@@ -545,7 +545,7 @@ export function AddTransactionModal({
                 />
 
                 {/* Quantity */}
-                <Text style={styles.fieldLabel}>Quantity / मात्रा *</Text>
+                <Text style={styles.fieldLabel}>Quantity *</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="e.g., 20 boxes, 100 kg, 50 pcs"
@@ -555,7 +555,7 @@ export function AddTransactionModal({
                 />
 
                 {/* Amount Paid */}
-                <Text style={styles.fieldLabel}>Total Amount Paid / भुगतान राशि (₹) *</Text>
+                <Text style={styles.fieldLabel}>Total Amount Paid (₹) *</Text>
                 <View style={styles.amountInputRow}>
                   <Text style={styles.currencyPrefix}>₹</Text>
                   <TextInput
@@ -569,7 +569,7 @@ export function AddTransactionModal({
                 </View>
 
                 {/* Image / Bill Attachment */}
-                <Text style={styles.fieldLabel}>Bill or Receipt Image / रसीद फोटो (Optional)</Text>
+                <Text style={styles.fieldLabel}>Bill or Receipt Image (Optional)</Text>
                 <View style={styles.imageAttachCard}>
                   <TextInput
                     style={styles.imageUriInput}
@@ -592,7 +592,7 @@ export function AddTransactionModal({
                 </View>
 
                 {/* Note */}
-                <Text style={styles.fieldLabel}>Invoice Number or Note / बिल नंबर या विवरण</Text>
+                <Text style={styles.fieldLabel}>Invoice Number or Note</Text>
                 <TextInput
                   style={[styles.input, { height: 60, textAlignVertical: 'top' }]}
                   placeholder="e.g., Invoice #892, Paid via NEFT..."
@@ -613,7 +613,7 @@ export function AddTransactionModal({
                     <ActivityIndicator color="#FFFFFF" />
                   ) : (
                     <Text style={styles.submitBtnText}>
-                      {editingStockId ? 'Save Changes / भुगतान अपडेट करें' : '+ Save Stock Payment / भुगतान जोड़ें'}
+                      {editingStockId ? 'Save Changes' : '+ Save Stock Payment'}
                     </Text>
                   )}
                 </TouchableOpacity>

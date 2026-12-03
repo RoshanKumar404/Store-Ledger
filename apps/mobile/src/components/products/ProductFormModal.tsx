@@ -16,6 +16,17 @@ import { theme } from '../../theme/tokens';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 import type { CreateProductInput, UpdateProductFields } from '../../services/product.service';
 
+const PRESET_UNITS = [
+  { id: 'pc', label: 'Piece (pc)' },
+  { id: 'kg', label: 'Kilogram (kg)' },
+  { id: 'l', label: 'Litre (l)' },
+  { id: 'g', label: 'Gram (g)' },
+  { id: 'ml', label: 'MilliLitre (ml)' },
+  { id: 'pkt', label: 'Packet (pkt)' },
+  { id: 'box', label: 'Box' },
+  { id: 'bottle', label: 'Bottle' },
+];
+
 interface ProductFormModalProps {
   visible: boolean;
   productToEdit?: ProductWithStock | null;
@@ -36,7 +47,9 @@ export function ProductFormModal({
   const isEditing = Boolean(productToEdit);
 
   const [name, setName] = useState('');
-  const [unit, setUnit] = useState<'pc' | 'kg' | 'l'>('pc');
+  const [selectedUnit, setSelectedUnit] = useState<string>('pc');
+  const [isCustomUnit, setIsCustomUnit] = useState<boolean>(false);
+  const [customUnitInput, setCustomUnitInput] = useState<string>('');
   const [priceRupees, setPriceRupees] = useState('');
   const [lowStockInput, setLowStockInput] = useState('');
   const [barcode, setBarcode] = useState('');
@@ -48,10 +61,20 @@ export function ProductFormModal({
   useEffect(() => {
     if (productToEdit) {
       setName(productToEdit.name);
-      setUnit(productToEdit.unit);
+      const isPreset = PRESET_UNITS.some((u) => u.id === productToEdit.unit);
+      if (isPreset) {
+        setSelectedUnit(productToEdit.unit);
+        setIsCustomUnit(false);
+        setCustomUnitInput('');
+      } else {
+        setSelectedUnit('custom');
+        setIsCustomUnit(true);
+        setCustomUnitInput(productToEdit.unit);
+      }
+
       setPriceRupees((productToEdit.price_paise / 100).toString());
       setLowStockInput(
-        productToEdit.unit === 'pc'
+        ['pc', 'pkt', 'box', 'bottle'].includes(productToEdit.unit)
           ? Math.round(productToEdit.low_stock_milli / 1000).toString()
           : (productToEdit.low_stock_milli / 1000).toString(),
       );
@@ -60,7 +83,9 @@ export function ProductFormModal({
       setAddStockInput('');
     } else {
       setName('');
-      setUnit('pc');
+      setSelectedUnit('pc');
+      setIsCustomUnit(false);
+      setCustomUnitInput('');
       setPriceRupees('');
       setLowStockInput('5');
       setBarcode('');
@@ -70,11 +95,19 @@ export function ProductFormModal({
     setErrorMessage(null);
   }, [productToEdit, visible]);
 
+  const activeUnitLabel = isCustomUnit ? (customUnitInput.trim() || 'unit') : selectedUnit;
+
   const handleSubmit = async () => {
     setErrorMessage(null);
     const trimmedName = name.trim();
     if (!trimmedName) {
       setErrorMessage('Product name is required');
+      return;
+    }
+
+    const finalUnit = isCustomUnit ? customUnitInput.trim().toLowerCase() : selectedUnit;
+    if (!finalUnit) {
+      setErrorMessage('Please choose or enter a valid unit of measure');
       return;
     }
 
@@ -106,7 +139,7 @@ export function ProductFormModal({
       if (isEditing && productToEdit) {
         await onSubmitUpdate(productToEdit.id, {
           name: trimmedName,
-          unit,
+          unit: finalUnit,
           price_paise: pricePaise,
           low_stock_milli: lowStockMilli,
           barcode: barcode.trim() || null,
@@ -115,7 +148,7 @@ export function ProductFormModal({
       } else {
         await onSubmitCreate({
           name: trimmedName,
-          unit,
+          unit: finalUnit,
           price_paise: pricePaise,
           low_stock_milli: lowStockMilli,
           barcode: barcode.trim() || null,
@@ -199,26 +232,60 @@ export function ProductFormModal({
               />
             </View>
 
-            {/* Unit Selector */}
+            {/* Unit Selector & Custom Editable Unit */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Unit of Measure *</Text>
-              <View style={styles.unitSelector}>
-                {(['pc', 'kg', 'l'] as const).map((u) => {
-                  const isSelected = unit === u;
+              <View style={styles.labelRow}>
+                <Text style={styles.inputLabel}>Unit of Measure *</Text>
+                <Text style={styles.inputOptionalLabel}>Editable / Custom</Text>
+              </View>
+
+              <View style={styles.unitGrid}>
+                {PRESET_UNITS.map((u) => {
+                  const isSelected = !isCustomUnit && selectedUnit === u.id;
                   return (
                     <TouchableOpacity
-                      key={u}
-                      style={[styles.unitOption, isSelected && styles.unitOptionSelected]}
-                      onPress={() => setUnit(u)}
+                      key={u.id}
+                      style={[styles.unitChip, isSelected && styles.unitChipSelected]}
+                      onPress={() => {
+                        setSelectedUnit(u.id);
+                        setIsCustomUnit(false);
+                      }}
                       activeOpacity={0.8}
                     >
-                      <Text style={[styles.unitOptionText, isSelected && styles.unitOptionTextSelected]}>
-                        {u === 'pc' ? 'Piece (pc)' : u === 'kg' ? 'Kilogram (kg)' : 'Litre (l)'}
+                      <Text style={[styles.unitChipText, isSelected && styles.unitChipTextSelected]}>
+                        {u.label}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
+                <TouchableOpacity
+                  style={[styles.unitChip, isCustomUnit && styles.unitChipSelected]}
+                  onPress={() => {
+                    setIsCustomUnit(true);
+                    setSelectedUnit('custom');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.unitChipText, isCustomUnit && styles.unitChipTextSelected]}>
+                    + Custom Unit
+                  </Text>
+                </TouchableOpacity>
               </View>
+
+              {isCustomUnit ? (
+                <View style={styles.customUnitBox}>
+                  <Text style={styles.fieldHint}>Enter your custom measurement unit:</Text>
+                  <TextInput
+                    style={styles.customInput}
+                    value={customUnitInput}
+                    onChangeText={setCustomUnitInput}
+                    placeholder="e.g. meter, tin, bundle, dozen, sqft"
+                    placeholderTextColor={theme.colors.text.muted}
+                    autoCapitalize="none"
+                    editable={!isSubmitting}
+                  />
+                </View>
+              ) : null}
             </View>
 
             {/* Price in Rupees */}
@@ -239,20 +306,20 @@ export function ProductFormModal({
             {!isEditing ? (
               <View style={styles.inputGroup}>
                 <View style={styles.labelRow}>
-                  <Text style={styles.inputLabel}>Opening Stock Quantity ({unit})</Text>
-                  <Text style={styles.inputOptionalLabel}>प्रारंभिक स्टॉक</Text>
+                  <Text style={styles.inputLabel}>Opening Stock Quantity ({activeUnitLabel})</Text>
+                  <Text style={styles.inputOptionalLabel}>Optional</Text>
                 </View>
                 <TextInput
                   style={styles.input}
                   value={initialStockInput}
                   onChangeText={setInitialStockInput}
-                  placeholder={unit === 'pc' ? 'e.g. 50' : 'e.g. 10.5'}
+                  placeholder={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'e.g. 50' : 'e.g. 10.5'}
                   placeholderTextColor={theme.colors.text.muted}
-                  keyboardType={unit === 'pc' ? 'number-pad' : 'decimal-pad'}
+                  keyboardType={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'number-pad' : 'decimal-pad'}
                   editable={!isSubmitting}
                 />
                 <Text style={styles.fieldHint}>
-                  Units available right now in your store (optional, default 0)
+                  Units available right now in store (default 0)
                 </Text>
               </View>
             ) : null}
@@ -264,8 +331,8 @@ export function ProductFormModal({
                   <View style={styles.currentStockLeft}>
                     <Text style={styles.currentStockLabel}>CURRENT STOCK ON HAND</Text>
                     <Text style={styles.currentStockValue}>
-                      {productToEdit.unit === 'pc'
-                        ? `${Math.round(productToEdit.stock_milli / 1000)} pcs`
+                      {['pc', 'pkt', 'box', 'bottle'].includes(productToEdit.unit)
+                        ? `${Math.round(productToEdit.stock_milli / 1000)} ${productToEdit.unit}`
                         : `${(productToEdit.stock_milli / 1000).toFixed(2)} ${productToEdit.unit}`}
                     </Text>
                   </View>
@@ -278,16 +345,16 @@ export function ProductFormModal({
 
                 <View style={styles.inputGroup}>
                   <View style={styles.labelRow}>
-                    <Text style={styles.inputLabel}>+ Add Stock Quantity ({unit})</Text>
-                    <Text style={styles.inputOptionalLabel}>नया स्टॉक जोड़ें</Text>
+                    <Text style={styles.inputLabel}>+ Add Stock Quantity ({activeUnitLabel})</Text>
+                    <Text style={styles.inputOptionalLabel}>Stock In</Text>
                   </View>
                   <TextInput
                     style={styles.input}
                     value={addStockInput}
                     onChangeText={setAddStockInput}
-                    placeholder={unit === 'pc' ? '+ e.g. 25' : '+ e.g. 10.0'}
+                    placeholder={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? '+ e.g. 25' : '+ e.g. 10.0'}
                     placeholderTextColor={theme.colors.text.muted}
-                    keyboardType={unit === 'pc' ? 'number-pad' : 'decimal-pad'}
+                    keyboardType={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'number-pad' : 'decimal-pad'}
                     editable={!isSubmitting}
                   />
                   <View style={styles.quickStockRow}>
@@ -306,7 +373,7 @@ export function ProductFormModal({
                     ))}
                   </View>
                   <Text style={styles.fieldHint}>
-                    Adds to existing stock and syncs with cloud outbox
+                    Adds directly to existing inventory
                   </Text>
                 </View>
               </>
@@ -315,7 +382,7 @@ export function ProductFormModal({
             {/* Low Stock Alert Threshold */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>
-                Low Stock Alert Threshold ({unit})
+                Low Stock Alert Threshold ({activeUnitLabel})
               </Text>
               <TextInput
                 style={styles.input}
@@ -452,31 +519,51 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: theme.colors.text.primary,
   },
-  unitSelector: {
+  unitGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
-  unitOption: {
-    flex: 1,
+  unitChip: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
-    borderRadius: theme.radii.sm,
-    paddingVertical: 10,
+    borderRadius: theme.radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     alignItems: 'center',
   },
-  unitOptionSelected: {
+  unitChipSelected: {
     backgroundColor: '#ECFDF5',
     borderColor: theme.colors.brand.primary,
   },
-  unitOptionText: {
+  unitChipText: {
     fontSize: 13,
     fontWeight: '500',
     color: theme.colors.text.secondary,
   },
-  unitOptionTextSelected: {
+  unitChipTextSelected: {
     color: theme.colors.brand.primary,
     fontWeight: '700',
+  },
+  customUnitBox: {
+    marginTop: 10,
+    backgroundColor: '#F8FAFC',
+    padding: 12,
+    borderRadius: theme.radii.sm,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  customInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: theme.radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: theme.colors.text.primary,
+    marginTop: 6,
   },
   actionRow: {
     marginTop: 8,
@@ -522,7 +609,6 @@ const styles = StyleSheet.create({
   fieldHint: {
     fontSize: 12,
     color: theme.colors.text.muted,
-    marginTop: 4,
   },
   currentStockCard: {
     flexDirection: 'row',

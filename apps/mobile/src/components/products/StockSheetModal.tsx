@@ -40,7 +40,7 @@ export function StockSheetModal({
   onSuccess,
 }: StockSheetModalProps) {
   const [activeTab, setActiveTab] = useState<SheetTab>('STOCK_IN');
-  const [selectedUnit, setSelectedUnit] = useState<'pc' | 'kg' | 'l'>('pc');
+  const [selectedUnit, setSelectedUnit] = useState<string>('pc');
   const [entryMeasure, setEntryMeasure] = useState<EntryMeasure>('base');
   const [packSizeInput, setPackSizeInput] = useState('12');
   const [stockInQty, setStockInQty] = useState('');
@@ -131,6 +131,11 @@ export function StockSheetModal({
     if (!product) return;
     if (stockInMilli <= 0) {
       setErrorMessage('Please enter a valid stock quantity greater than 0');
+      return;
+    }
+    if (isEmployee && requestDirection === 'REMOVE' && stockInMilli > product.stock_milli) {
+      const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
+      setErrorMessage(`Cannot remove more than available stock (${avail} ${product.unit}). Stock cannot be negative.`);
       return;
     }
 

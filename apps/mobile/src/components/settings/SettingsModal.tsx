@@ -27,13 +27,13 @@ import {
 } from '../../api/auth.api';
 import type { StaffMember } from '@kirana/shared';
 import { SyncHealthModal } from './SyncHealthModal';
+import { ShopProfileModal } from './ShopProfileModal';
+import { ExportModal } from './ExportModal';
 
 interface SettingsModalProps {
   visible: boolean;
   onClose: () => void;
 }
-
-type AppLanguage = 'en' | 'hi' | 'hinglish';
 
 /**
  * SettingsModal (§FE-11)
@@ -46,7 +46,6 @@ type AppLanguage = 'en' | 'hi' | 'hinglish';
  * Acceptance Rule: Zero emojis, zero SQL outside src/db.
  */
 export function SettingsModal({ visible, onClose }: SettingsModalProps) {
-  const [selectedLanguage, setSelectedLanguage] = useState<AppLanguage>('en');
   const [logoutValidation, setLogoutValidation] = useState<LogoutValidationResult | null>(null);
   const [isCheckingOutbox, setIsCheckingOutbox] = useState<boolean>(true);
   const [isSigningOut, setIsSigningOut] = useState<boolean>(false);
@@ -56,6 +55,9 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const [deletePassword, setDeletePassword] = useState<string>('');
   const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [showShopProfile, setShowShopProfile] = useState<boolean>(false);
+  const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const canExport = useCan('export');
 
   // 5-tap developer Sync Health state
   const [showSyncHealth, setShowSyncHealth] = useState<boolean>(false);
@@ -72,6 +74,9 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const [showAuditModal, setShowAuditModal] = useState<boolean>(false);
   const [auditEntries, setAuditEntries] = useState<any[]>([]);
   const [loadingAudit, setLoadingAudit] = useState<boolean>(false);
+  const [loadingMoreAudit, setLoadingMoreAudit] = useState<boolean>(false);
+  const [auditCursor, setAuditCursor] = useState<string | number | undefined>(undefined);
+  const [auditHasMore, setAuditHasMore] = useState<boolean>(false);
 
   const [editingStaffMember, setEditingStaffMember] = useState<StaffMember | null>(null);
   const [editingPerms, setEditingPerms] = useState<Record<string, any>>({});
@@ -163,10 +168,27 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
     try {
       const res = await getAuditLog();
       setAuditEntries(res.entries || []);
+      setAuditCursor(res.nextCursor);
+      setAuditHasMore(res.hasMore);
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to load audit log.');
     } finally {
       setLoadingAudit(false);
+    }
+  };
+
+  const handleLoadMoreAudit = async () => {
+    if (!auditHasMore || loadingMoreAudit || !auditCursor) return;
+    setLoadingMoreAudit(true);
+    try {
+      const res = await getAuditLog(auditCursor);
+      setAuditEntries((prev) => [...prev, ...(res.entries || [])]);
+      setAuditCursor(res.nextCursor);
+      setAuditHasMore(res.hasMore);
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to load more audit entries.');
+    } finally {
+      setLoadingMoreAudit(false);
     }
   };
 
@@ -318,7 +340,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
               {canManageStaff && (
                 <View style={styles.sectionCard}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <Text style={styles.sectionLabel}>STAFF MANAGEMENT / कर्मचारी प्रबंधन</Text>
+                    <Text style={styles.sectionLabel}>STAFF MANAGEMENT</Text>
                     <TouchableOpacity
                       style={styles.auditLogLink}
                       onPress={handleOpenAudit}
@@ -384,65 +406,24 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                 </View>
               )}
 
-              {/* Language Selection (§FE-11) */}
-              <View style={styles.sectionCard}>
-                <Text style={styles.sectionLabel}>CHOOSE LANGUAGE / भाषा</Text>
-                <View style={styles.languageRow}>
+              {/* Owner-Only Shop Profile & CSV Export (§FE-41, §FE-47) */}
+              {canExport ? (
+                <View style={styles.sectionCard}>
+                  <Text style={styles.sectionLabel}>SHOP & DATA MANAGEMENT</Text>
                   <TouchableOpacity
-                    style={[
-                      styles.languageChip,
-                      selectedLanguage === 'en' && styles.languageChipActive,
-                    ]}
-                    onPress={() => setSelectedLanguage('en')}
-                    activeOpacity={0.8}
+                    style={styles.createInviteBtn}
+                    onPress={() => setShowShopProfile(true)}
                   >
-                    <Text
-                      style={[
-                        styles.languageChipText,
-                        selectedLanguage === 'en' && styles.languageChipTextActive,
-                      ]}
-                    >
-                      English
-                    </Text>
+                    <Text style={styles.createInviteBtnText}>Edit Shop & Bill Profile</Text>
                   </TouchableOpacity>
-
                   <TouchableOpacity
-                    style={[
-                      styles.languageChip,
-                      selectedLanguage === 'hi' && styles.languageChipActive,
-                    ]}
-                    onPress={() => setSelectedLanguage('hi')}
-                    activeOpacity={0.8}
+                    style={[styles.createInviteBtn, { marginTop: 8, backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' }]}
+                    onPress={() => setShowExportModal(true)}
                   >
-                    <Text
-                      style={[
-                        styles.languageChipText,
-                        selectedLanguage === 'hi' && styles.languageChipTextActive,
-                      ]}
-                    >
-                      हिन्दी
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.languageChip,
-                      selectedLanguage === 'hinglish' && styles.languageChipActive,
-                    ]}
-                    onPress={() => setSelectedLanguage('hinglish')}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        styles.languageChipText,
-                        selectedLanguage === 'hinglish' && styles.languageChipTextActive,
-                      ]}
-                    >
-                      Hinglish
-                    </Text>
+                    <Text style={[styles.createInviteBtnText, { color: '#0F172A' }]}>Export Data (CSV)</Text>
                   </TouchableOpacity>
                 </View>
-              </View>
+              ) : null}
 
               {/* Outbox Sync Status Banner */}
               <View style={styles.sectionCard}>
@@ -486,7 +467,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                   {isSigningOut ? (
                     <ActivityIndicator size="small" color="#0284C7" />
                   ) : (
-                    <Text style={styles.signOutButtonText}>Sign Out / लॉग आउट</Text>
+                    <Text style={styles.signOutButtonText}>Sign Out</Text>
                   )}
                 </TouchableOpacity>
 
@@ -497,7 +478,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                   activeOpacity={0.85}
                 >
                   <Text style={styles.deleteAccountButtonText}>
-                    Delete Account & Data / खाता हटाएं
+                    Delete Account & Data
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -574,6 +555,18 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
       <SyncHealthModal
         visible={showSyncHealth}
         onClose={() => setShowSyncHealth(false)}
+      />
+
+      {/* Owner-Only Shop Profile Modal (§FE-41) */}
+      <ShopProfileModal
+        visible={showShopProfile}
+        onClose={() => setShowShopProfile(false)}
+      />
+
+      {/* Owner-Only CSV Export Modal (§FE-47) */}
+      <ExportModal
+        visible={showExportModal}
+        onClose={() => setShowExportModal(false)}
       />
 
       {/* Staff Invite Generation Modal (§FE-33) */}
@@ -665,22 +658,37 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
             </View>
           ) : (
             <ScrollView contentContainerStyle={{ padding: 16 }}>
-              {auditEntries.map((entry, idx) => (
-                <View key={entry.id || idx} style={styles.auditCard}>
-                  <View style={styles.auditCardHeader}>
-                    <Text style={styles.auditAction}>{entry.action}</Text>
-                    <Text style={styles.auditTime}>
-                      {new Date(entry.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </Text>
+              {auditEntries.map((entry, idx) => {
+                const rawAt = entry.at ?? entry.created_at;
+                const actor = entry.actorId ?? entry.user_id;
+                return (
+                  <View key={entry.id || idx} style={styles.auditCard}>
+                    <View style={styles.auditCardHeader}>
+                      <Text style={styles.auditAction}>{entry.action}</Text>
+                      <Text style={styles.auditTime}>
+                        {rawAt ? new Date(rawAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.auditUser}>By: {actor ? String(actor).slice(0, 8) : 'Owner'}</Text>
+                    {entry.meta ? (
+                      <Text style={styles.auditMeta} numberOfLines={2}>
+                        {typeof entry.meta === 'string' ? entry.meta : JSON.stringify(entry.meta)}
+                      </Text>
+                    ) : null}
                   </View>
-                  <Text style={styles.auditUser}>By: {entry.user_id ? entry.user_id.slice(0, 8) : 'Owner'}</Text>
-                  {entry.meta ? (
-                    <Text style={styles.auditMeta} numberOfLines={2}>
-                      {typeof entry.meta === 'string' ? entry.meta : JSON.stringify(entry.meta)}
-                    </Text>
-                  ) : null}
-                </View>
-              ))}
+                );
+              })}
+              {auditHasMore ? (
+                <TouchableOpacity
+                  style={styles.auditLoadMoreBtn}
+                  onPress={handleLoadMoreAudit}
+                  disabled={loadingMoreAudit}
+                >
+                  <Text style={styles.auditLoadMoreText}>
+                    {loadingMoreAudit ? 'Loading...' : 'Load More'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </ScrollView>
           )}
         </View>
@@ -772,13 +780,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
     justifyContent: 'center',
-    padding: 20,
+    padding: 12,
   },
   modalCard: {
     backgroundColor: theme.colors.surface.card,
     borderRadius: 18,
-    height: '85%',
-    maxHeight: '90%',
+    height: '90%',
+    maxHeight: '92%',
     width: '100%',
     overflow: 'hidden',
   },
@@ -808,8 +816,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 20,
-    gap: 16,
+    padding: 16,
+    paddingBottom: 32,
+    gap: 12,
   },
   identityCard: {
     flexDirection: 'row',
@@ -1335,5 +1344,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: theme.colors.text.muted,
     marginTop: 4,
+  },
+  auditLoadMoreBtn: {
+    marginTop: 8,
+    marginBottom: 24,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: theme.colors.brand.primary,
+    alignItems: 'center',
+  },
+  auditLoadMoreText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

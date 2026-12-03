@@ -13,7 +13,8 @@ import {
   Alert,
 } from 'react-native';
 import { theme } from '../../theme/tokens';
-import type { CustomerWithBalance } from '../../db/repositories/interfaces/customer.interface';
+import { getDatabase } from '../../db';
+import type { CustomerRow, CustomerWithBalance } from '../../db/repositories/interfaces/customer.interface';
 import type { CreateCustomerInput, UpdateCustomerFields } from '../../services/customer.service';
 
 interface CustomerFormModalProps {
@@ -23,6 +24,7 @@ interface CustomerFormModalProps {
   onSubmitCreate: (input: CreateCustomerInput) => Promise<string>;
   onSubmitUpdate: (id: string, fields: UpdateCustomerFields) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
+  onOpenExisting?: (customer: CustomerRow) => void;
 }
 
 export function CustomerFormModal({
@@ -32,6 +34,7 @@ export function CustomerFormModal({
   onSubmitCreate,
   onSubmitUpdate,
   onDelete,
+  onOpenExisting,
 }: CustomerFormModalProps) {
   const isEditing = Boolean(customerToEdit);
 
@@ -39,6 +42,7 @@ export function CustomerFormModal({
   const [phone, setPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [phoneMatches, setPhoneMatches] = useState<CustomerRow[]>([]);
 
   useEffect(() => {
     if (customerToEdit) {
@@ -49,7 +53,30 @@ export function CustomerFormModal({
       setPhone('');
     }
     setErrorMessage(null);
+    setPhoneMatches([]);
   }, [customerToEdit, visible]);
+
+  useEffect(() => {
+    if (!visible || customerToEdit) {
+      setPhoneMatches([]);
+      return;
+    }
+    const cleaned = phone.trim();
+    if (cleaned.length < 4) {
+      setPhoneMatches([]);
+      return;
+    }
+    let cancelled = false;
+    getDatabase()
+      .then((db) => db.customers.findByPhoneMatch(cleaned))
+      .then((matches) => {
+        if (!cancelled) setPhoneMatches(matches);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [phone, visible, customerToEdit]);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -163,6 +190,25 @@ export function CustomerFormModal({
                 keyboardType="phone-pad"
                 editable={!isSubmitting}
               />
+              {phoneMatches.length > 0 ? (
+                <View style={styles.dupWarningBox}>
+                  <Text style={styles.dupWarningText}>
+                    A customer with this phone already exists: {phoneMatches[0]!.name}
+                    {phoneMatches[0]!.customer_no ? ` (${phoneMatches[0]!.customer_no})` : ''}
+                  </Text>
+                  {onOpenExisting ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        onClose();
+                        onOpenExisting(phoneMatches[0]!);
+                      }}
+                      style={styles.dupOpenBtn}
+                    >
+                      <Text style={styles.dupOpenBtnText}>Open</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
 
             {/* Action Buttons */}
@@ -305,5 +351,34 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     fontSize: 15,
     fontWeight: '600',
+  },
+  dupWarningBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: theme.radii.sm,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dupWarningText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#92400E',
+  },
+  dupOpenBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: theme.radii.xs,
+    backgroundColor: '#92400E',
+  },
+  dupOpenBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

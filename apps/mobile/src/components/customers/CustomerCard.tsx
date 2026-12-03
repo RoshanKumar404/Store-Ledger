@@ -66,6 +66,19 @@ export const CustomerCard = React.memo(function CustomerCard({
           </View>
         ) : null}
 
+        {onPress ? (
+          <TouchableOpacity
+            style={styles.ledgerButton}
+            onPress={() => onPress(customer)}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          >
+            <Text style={styles.ledgerButtonText}>
+              {isOwing ? 'Receive' : 'History'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
         {onEdit ? (
           <TouchableOpacity
             style={styles.editButton}
@@ -177,6 +190,19 @@ const styles = StyleSheet.create({
   },
   balanceLabelSettled: {
     color: '#047857',
+  },
+  ledgerButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.brand.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.brand.primary,
+  },
+  ledgerButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.brand.primaryDark,
   },
   editButton: {
     paddingHorizontal: 10,
