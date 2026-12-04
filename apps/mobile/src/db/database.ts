@@ -503,8 +503,8 @@ export class AppDatabase {
 
           case 'shop_profile':
             await tx.runAsync(
-              `INSERT INTO shop_profile (id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              `INSERT INTO shop_profile (id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  address = excluded.address,
@@ -512,7 +512,9 @@ export class AppDatabase {
                  gstin = excluded.gstin,
                  bill_footer = excluded.bill_footer,
                  bill_show_staff = excluded.bill_show_staff,
-                 bill_width = excluded.bill_width;`,
+                 bill_width = excluded.bill_width,
+                 office_start_time = excluded.office_start_time,
+                 office_end_time = excluded.office_end_time;`,
               [
                 String(r.id),
                 String(r.name),
@@ -522,8 +524,16 @@ export class AppDatabase {
                 r.bill_footer ? String(r.bill_footer) : null,
                 r.bill_show_staff ? 1 : 0,
                 r.bill_width ? String(r.bill_width) : 'MM80',
+                r.office_start_time ? String(r.office_start_time) : null,
+                r.office_end_time ? String(r.office_end_time) : null,
               ],
             );
+            useSessionStore
+              .getState()
+              .setOfficeHours(
+                r.office_start_time ? String(r.office_start_time) : null,
+                r.office_end_time ? String(r.office_end_time) : null,
+              );
             break;
 
           case 'user_directory':

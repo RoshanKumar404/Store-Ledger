@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
+import { getUserDirectoryName } from '../db/v31-queries';
 import { useSessionStore } from '../store/session.store';
 import { runSyncCycle } from '../services/sync.service';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,6 +27,7 @@ interface OwnerReviewInboxScreenProps {
 interface PendingSaleRow {
   id: string;
   created_by: string;
+  staff_label?: string | null;
   total_paise: number;
   payment: string;
   sold_at: number;
@@ -65,7 +67,13 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
 
       // 1. Sales to verify (created by staff without decision)
       const salesRows = await db.sales.getPendingReviews(currentUserId, 50);
-      setSales(salesRows);
+      const enrichedSales = await Promise.all(
+        salesRows.map(async (s) => ({
+          ...s,
+          staff_label: await getUserDirectoryName(db, s.created_by),
+        })),
+      );
+      setSales(enrichedSales);
 
       // 2. Pending Expenses (unreviewed)
       const expenseRows = await db.expenses.getPendingReviews(30);
@@ -186,7 +194,7 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
           <View>
             <Text style={styles.cardId}>Sale #{item.id.slice(0, 8).toUpperCase()}</Text>
             <Text style={styles.cardMeta}>
-              Staff: {item.created_by.slice(0, 8)} · {dateStr} · {item.payment}
+              {item.staff_label || 'Staff'} · {dateStr} · {item.payment}
             </Text>
           </View>
           <Text style={styles.cardAmount}>₹{totalRupees}</Text>

@@ -28,6 +28,7 @@ import {
   getAuditLog,
 } from '../../api/auth.api';
 import type { StaffMember } from '@kirana/shared';
+import type { StockRequestRow } from '../../db/repositories/interfaces/stock-request.interface';
 import { SyncHealthModal } from './SyncHealthModal';
 import { ShopProfileModal } from './ShopProfileModal';
 import { ExportModal } from './ExportModal';
@@ -83,6 +84,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const [editingStaffMember, setEditingStaffMember] = useState<StaffMember | null>(null);
   const [editingPerms, setEditingPerms] = useState<Record<string, any>>({});
   const [isSavingPerms, setIsSavingPerms] = useState<boolean>(false);
+  const [myStockRequests, setMyStockRequests] = useState<StockRequestRow[]>([]);
 
   const shop = useSessionStore((state) => state.shop);
   const user = useSessionStore((state) => state.user);
@@ -97,6 +99,17 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
       // Handled silently
     }
   }, [canManageStaff]);
+
+  const loadMyStockRequests = useCallback(async () => {
+    if (canManageStaff || !user?.id) return;
+    try {
+      const db = await getDatabase();
+      const rows = await db.stockRequests.listByUser(user.id, 30);
+      setMyStockRequests(rows);
+    } catch {
+      setMyStockRequests([]);
+    }
+  }, [canManageStaff, user?.id]);
 
   const checkOutboxStatus = async () => {
     try {
@@ -117,13 +130,15 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
       checkOutboxStatus();
       if (canManageStaff) {
         loadStaff();
+      } else {
+        loadMyStockRequests();
       }
       setShowDeleteConfirm(false);
       setDeletePassword('');
       setDeleteError(null);
       tapCountRef.current = 0;
     }
-  }, [visible, canManageStaff, loadStaff]);
+  }, [visible, canManageStaff, loadStaff, loadMyStockRequests]);
 
   const handleCreateInvite = async () => {
     try {
@@ -447,6 +462,50 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     </View>
                   ) : (
                     <Text style={styles.codeHint}>No staff joined yet. Create an invite code to add salesmen or storemen.</Text>
+                  )}
+                </View>
+              )}
+
+              {/* Staff Profile & Requested Stock Updates (for Salesman / Storeman) */}
+              {!canManageStaff && (
+                <View style={styles.sectionCard}>
+                  <Text style={styles.sectionLabel}>STAFF PROFILE & STOCK REQUESTS</Text>
+                  <Text style={[styles.codeHint, { marginBottom: 8 }]}>
+                    {user?.name || user?.username || 'Staff'} (@{user?.username || 'staff'}) · {user?.role || 'STAFF'}
+                    {shop?.officeStartTime && shop?.officeEndTime
+                      ? ` · Shift ${shop.officeStartTime}–${shop.officeEndTime} IST`
+                      : ''}
+                  </Text>
+                  {myStockRequests.length === 0 ? (
+                    <Text style={styles.codeHint}>No stock update requests submitted yet.</Text>
+                  ) : (
+                    <View style={styles.staffList}>
+                      {myStockRequests.map((req) => {
+                        const qty = (req.delta_milli / 1000).toFixed(req.product_unit === 'pc' ? 0 : 2);
+                        const sign = req.delta_milli >= 0 ? '+' : '';
+                        const statusColor =
+                          req.status === 'APPROVED'
+                            ? theme.colors.brand.accent
+                            : req.status === 'REJECTED'
+                              ? theme.colors.financial.expense
+                              : theme.colors.brand.amberDark;
+                        return (
+                          <View key={req.id} style={styles.staffRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.staffName} numberOfLines={1}>
+                                {req.product_name || 'Product'} ({sign}{qty} {req.product_unit || 'pc'})
+                              </Text>
+                              <Text style={styles.staffUsername}>
+                                {req.reason} · {new Date(req.requested_at).toLocaleDateString()}
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: statusColor }}>
+                              {req.status}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
                   )}
                 </View>
               )}

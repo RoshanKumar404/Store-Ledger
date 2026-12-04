@@ -89,6 +89,22 @@ export class StockRequestRepository implements IStockRequestRepository {
     );
   }
 
+  async listByUser(userId: string, limit: number = 50): Promise<StockRequestRow[]> {
+    return await this.driver.getAllAsync<StockRequestRow>(
+      `
+      SELECT sr.*,
+             COALESCE(sr.product_name, p.name) AS product_name,
+             COALESCE(sr.product_unit, p.unit) AS product_unit
+      FROM stock_request sr
+      LEFT JOIN product p ON p.id = sr.product_id
+      WHERE sr.requested_by = ?
+      ORDER BY sr.requested_at DESC
+      LIMIT ?;
+      `,
+      [userId, limit],
+    );
+  }
+
   async countPending(): Promise<number> {
     const row = await this.driver.getFirstAsync<{ count: number }>(
       `SELECT COUNT(*) AS count FROM stock_request WHERE status = 'PENDING';`,

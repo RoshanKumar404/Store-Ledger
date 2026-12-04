@@ -35,6 +35,8 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
   const [footer, setFooter] = useState('Thank you, visit again!');
   const [showStaff, setShowStaff] = useState(false);
   const [billWidth, setBillWidth] = useState<'MM80' | 'A4'>('MM80');
+  const [officeStart, setOfficeStart] = useState('');
+  const [officeEnd, setOfficeEnd] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -52,8 +54,12 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
           setFooter(row.bill_footer || 'Thank you, visit again!');
           setShowStaff(Boolean(row.bill_show_staff));
           setBillWidth(row.bill_width === 'A4' ? 'A4' : 'MM80');
+          setOfficeStart(row.office_start_time || '');
+          setOfficeEnd(row.office_end_time || '');
         } else {
           setName(shop?.name || '');
+          setOfficeStart(shop?.officeStartTime || '');
+          setOfficeEnd(shop?.officeEndTime || '');
         }
       })
       .catch(() => {})
@@ -75,6 +81,17 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
       Alert.alert('Invalid GSTIN', 'GSTIN must be 15 uppercase letters and digits.');
       return;
     }
+    const startTrim = officeStart.trim();
+    const endTrim = officeEnd.trim();
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if ((startTrim && !endTrim) || (!startTrim && endTrim)) {
+      Alert.alert('Office Hours', 'Enter both Start and End time (HH:MM), or leave both blank.');
+      return;
+    }
+    if (startTrim && (!timeRe.test(startTrim) || !timeRe.test(endTrim))) {
+      Alert.alert('Office Hours', 'Use 24-hour HH:MM format (e.g. 09:00 and 21:00).');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -86,6 +103,8 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
         bill_footer: footer.trim() || null,
         bill_show_staff: showStaff,
         bill_width: billWidth,
+        office_start_time: startTrim || null,
+        office_end_time: endTrim || null,
       };
       const baseUrl = resolveServerUrl(serverUrl || undefined);
       const res = await authenticatedFetch(`${baseUrl}/shop`, {
@@ -101,6 +120,7 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
       const shopId = shop?.id || 'shop';
       await upsertShopProfileRow(db, shopId, payload);
       setSessionShopName?.(payload.name);
+      useSessionStore.getState().setOfficeHours(payload.office_start_time, payload.office_end_time);
       Alert.alert('Saved', 'Shop & bill profile updated.');
       onClose();
     } catch (err: any) {
@@ -164,6 +184,37 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
                     </Text>
                   </TouchableOpacity>
                 ))}
+              </View>
+
+              <Text style={styles.label}>Office Hours (Staff Auto-Logout, 24h IST)</Text>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={officeStart}
+                  onChangeText={setOfficeStart}
+                  placeholder="Start e.g. 09:00"
+                  placeholderTextColor="#94A3B8"
+                  maxLength={5}
+                />
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={officeEnd}
+                  onChangeText={setOfficeEnd}
+                  placeholder="End e.g. 21:00"
+                  placeholderTextColor="#94A3B8"
+                  maxLength={5}
+                />
+                {(officeStart || officeEnd) ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setOfficeStart('');
+                      setOfficeEnd('');
+                    }}
+                    style={{ paddingHorizontal: 10, paddingVertical: 8 }}
+                  >
+                    <Text style={{ color: theme.colors.financial.expense, fontWeight: '600', fontSize: 12 }}>Clear</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
 
               <TouchableOpacity

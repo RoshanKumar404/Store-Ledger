@@ -42,6 +42,7 @@ export interface DecideStockRequestInput {
 export interface IStockRequestRepository {
   create(input: CreateStockRequestInput): Promise<StockRequestRow>;
   list(status?: StockRequestStatus, limit?: number): Promise<StockRequestRow[]>;
+  listByUser(userId: string, limit?: number): Promise<StockRequestRow[]>;
   countPending(): Promise<number>;
   markDecided(input: DecideStockRequestInput): Promise<void>;
   upsertFromServer(row: Partial<StockRequestRow> & { id: string }): Promise<void>;

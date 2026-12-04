@@ -8,12 +8,14 @@ export interface LocalShopProfileRow {
   bill_footer: string | null;
   bill_show_staff: number;
   bill_width: string;
+  office_start_time: string | null;
+  office_end_time: string | null;
 }
 
 export async function getShopProfileRow(db: AppDatabase): Promise<LocalShopProfileRow | null> {
   return await db.driver
     .getFirstAsync<LocalShopProfileRow>(
-      `SELECT name, address, phone, gstin, bill_footer, bill_show_staff, bill_width FROM shop_profile LIMIT 1;`,
+      `SELECT name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time FROM shop_profile LIMIT 1;`,
     )
     .catch(() => null);
 }
@@ -29,11 +31,13 @@ export async function upsertShopProfileRow(
     bill_footer: string | null;
     bill_show_staff: boolean;
     bill_width: 'MM80' | 'A4';
+    office_start_time?: string | null;
+    office_end_time?: string | null;
   },
 ): Promise<void> {
   await db.driver.runAsync(
-    `INSERT INTO shop_profile (id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO shop_profile (id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        address = excluded.address,
@@ -41,7 +45,9 @@ export async function upsertShopProfileRow(
        gstin = excluded.gstin,
        bill_footer = excluded.bill_footer,
        bill_show_staff = excluded.bill_show_staff,
-       bill_width = excluded.bill_width;`,
+       bill_width = excluded.bill_width,
+       office_start_time = excluded.office_start_time,
+       office_end_time = excluded.office_end_time;`,
     [
       shopId,
       profile.name,
@@ -51,6 +57,8 @@ export async function upsertShopProfileRow(
       profile.bill_footer,
       profile.bill_show_staff ? 1 : 0,
       profile.bill_width,
+      profile.office_start_time ?? null,
+      profile.office_end_time ?? null,
     ],
   );
 }

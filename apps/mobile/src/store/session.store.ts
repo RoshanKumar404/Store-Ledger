@@ -17,6 +17,8 @@ export interface ShopInfo {
   id: string;
   name: string;
   joinCode?: string;
+  officeStartTime?: string | null;
+  officeEndTime?: string | null;
 }
 
 export type SyncChipState = 'ALL_SAVED' | 'WAITING' | 'SYNCING' | 'NEEDS_ATTENTION' | 'OFFLINE';
@@ -63,6 +65,7 @@ export interface SessionState {
   updateUser: (userUpdates: Partial<UserSession>) => void;
   setShopJoinCode: (joinCode: string) => void;
   setShopName: (name: string) => void;
+  setOfficeHours: (start: string | null, end: string | null) => void;
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) => void;
   clearSession: () => void;
 }
@@ -130,6 +133,13 @@ export const useSessionStore = create<SessionState>((set) => ({
   setShopName: (name: string) =>
     set((state) => ({
       shop: state.shop ? { ...state.shop, name } : state.shop,
+    })),
+
+  setOfficeHours: (start: string | null, end: string | null) =>
+    set((state) => ({
+      shop: state.shop
+        ? { ...state.shop, officeStartTime: start, officeEndTime: end }
+        : state.shop,
     })),
 
   setSyncStatus: (status: SyncChipState, pendingOpsCount?: number) =>

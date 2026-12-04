@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
+import { useSessionStore } from '../../store/session.store';
 import { PosService } from '../../services/pos.service';
 import { CustomerService } from '../../services/customer.service';
 import type { CustomerWithBalance } from '../../db/repositories/interfaces/customer.interface';
@@ -146,10 +147,11 @@ export function CheckoutModal({
     try {
       const db = await getDatabase();
       const posService = new PosService(db);
+      const currentUserId = useSessionStore.getState().user?.id || 'owner';
 
       const result = await posService.executeCheckout({
         customerId: selectedCustomer?.id ?? null,
-        createdBy: 'owner',
+        createdBy: currentUserId,
         payment: paymentMode,
         items: cartItems.map((item) => ({
           productId: item.productId,

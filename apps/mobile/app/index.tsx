@@ -9,7 +9,11 @@ import {
   Animated,
   Easing,
   Platform,
+  Alert,
 } from 'react-native';
+import { isWithinOfficeHours } from '@kirana/shared';
+import { clearAuthSession } from '../src/security/secure-store';
+import { getShopProfileRow } from '../src/db/v31-queries';
 import { theme } from '../src/theme/tokens';
 import { useSessionStore } from '../src/store/session.store';
 import { useCan } from '../src/hooks/useCan';
@@ -242,6 +246,55 @@ export default function DashboardScreen() {
       isMounted = false;
     };
   }, [setOnlineStatus, setSyncStatus]);
+
+  // Hydrate office hours from local shop_profile & enforce auto-logout for staff outside office hours
+  useEffect(() => {
+    if (!isAuthenticated || !user || user.role === 'OWNER') return;
+
+    let cancelled = false;
+    const enforceOfficeHours = async () => {
+      if (cancelled) return;
+      let start = useSessionStore.getState().shop?.officeStartTime ?? null;
+      let end = useSessionStore.getState().shop?.officeEndTime ?? null;
+
+      if (!start || !end) {
+        try {
+          const db = await getDatabase();
+          const row = await getShopProfileRow(db);
+          if (row?.office_start_time && row?.office_end_time) {
+            start = row.office_start_time;
+            end = row.office_end_time;
+            useSessionStore.getState().setOfficeHours(start, end);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (start && end && !isWithinOfficeHours(Date.now(), start, end)) {
+        await clearAuthSession().catch(() => {});
+        useSessionStore.getState().clearSession();
+        Alert.alert(
+          'Office Hours Ended',
+          `You have been signed out because office hours (${start} - ${end} IST) have ended.`,
+        );
+      }
+    };
+
+    enforceOfficeHours();
+    const interval = setInterval(enforceOfficeHours, 30_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        enforceOfficeHours();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      sub.remove();
+    };
+  }, [isAuthenticated, user?.id, user?.role]);
 
   const handleBackToDefault = useCallback(() => {
     setActiveDockTab(defaultTab);
