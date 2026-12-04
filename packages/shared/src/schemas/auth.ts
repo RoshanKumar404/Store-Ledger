@@ -96,6 +96,8 @@ export const AuthResponseSchema = z
         id: z.string().uuid(),
         name: z.string(),
         joinCode: z.string().nullable().optional().transform((v) => v ?? undefined),
+        officeStartTime: z.string().nullable().optional(),
+        officeEndTime: z.string().nullable().optional(),
       })
       .passthrough(),
     deviceCode: z.string().nullable().optional(),

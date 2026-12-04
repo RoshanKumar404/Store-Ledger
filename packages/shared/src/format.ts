@@ -245,10 +245,39 @@ export function renderBillHtml(
     </div>
     <div class="meta-row"><span>Payment Mode:</span><span class="bold">${escapeHtml(paymentLabel)}</span></div>
     ${bill.payment === 'CREDIT' ? `<div class="meta-row"><span>Amount on Credit:</span><span class="bold">${escapeHtml(formatMoney(bill.totalPaise))}</span></div>` : ''}
+    ${bill.staffName ? `<div class="meta-row"><span>Served by:</span><span class="bold">${escapeHtml(bill.staffName)}</span></div>` : ''}
   </div>
   <div class="footer">
     ${escapeHtml(profile.bill_footer || 'Thank you, visit again!')}
   </div>
 </body>
 </html>`;
+}
+
+/**
+ * Checks whether an epoch timestamp (in IST UTC+5:30) falls inside office hours [startHHMM, endHHMM].
+ * Returns true if either bound is unset/null. Supports overnight shifts (start > end).
+ */
+export function isWithinOfficeHours(
+  nowMs: number,
+  startHHMM?: string | null,
+  endHHMM?: string | null,
+): boolean {
+  if (!startHHMM || !endHHMM) return true;
+  const parseMins = (s: string): number | null => {
+    const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s.trim());
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const start = parseMins(startHHMM);
+  const end = parseMins(endHHMM);
+  if (start === null || end === null) return true;
+
+  const ist = new Date(nowMs + 19_800_000);
+  const nowMins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+
+  if (start <= end) {
+    return nowMins >= start && nowMins <= end;
+  }
+  return nowMins >= start || nowMins <= end;
 }

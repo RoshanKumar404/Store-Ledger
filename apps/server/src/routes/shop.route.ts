@@ -12,7 +12,7 @@ export const shopRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get('/shop', { preHandler: [authenticate] }, async (request, reply) => {
     const shopId = request.user!.shopId;
     const res = await query(
-      `SELECT id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width
+      `SELECT id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time
        FROM shop WHERE id = $1`,
       [shopId],
     );
@@ -78,6 +78,14 @@ export const shopRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         setClauses.push(`bill_width = $${idx++}`);
         values.push(data.bill_width);
       }
+      if (data.office_start_time !== undefined) {
+        setClauses.push(`office_start_time = $${idx++}`);
+        values.push(data.office_start_time);
+      }
+      if (data.office_end_time !== undefined) {
+        setClauses.push(`office_end_time = $${idx++}`);
+        values.push(data.office_end_time);
+      }
 
       const nextSeq = Number(shopRes.rows[0]!.last_seq) + 1;
       setClauses.push(`last_seq = $${idx++}`);
@@ -87,7 +95,7 @@ export const shopRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const updateRes = await client.query(
         `UPDATE shop SET ${setClauses.join(', ')}
          WHERE id = $${idx}
-         RETURNING id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width`,
+         RETURNING id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time`,
         values,
       );
 

@@ -196,6 +196,16 @@ export const ShopProfilePatchSchema = z
     bill_footer: z.string().trim().max(120).nullable().optional(),
     bill_show_staff: z.boolean().optional(),
     bill_width: z.enum(['MM80', 'A4']).optional(),
+    office_start_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Start time must be HH:MM (24h)')
+      .nullable()
+      .optional(),
+    office_end_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'End time must be HH:MM (24h)')
+      .nullable()
+      .optional(),
   })
   .strict();
 

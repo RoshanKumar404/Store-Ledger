@@ -9,11 +9,12 @@ import {
   RefreshTokenRequestSchema,
   DeleteAccountRequestSchema,
   ROLE_DEFAULT_PERMISSIONS,
+  isWithinOfficeHours,
   type UserRole,
   type PermissionFlags,
 } from '@kirana/shared';
 import { withTransaction, query } from '../db/query.js';
-import { ConflictError, UnauthorizedError, ValidationError } from '../errors/app-error.js';
+import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from '../errors/app-error.js';
 import { registerOrGetDeviceCode } from '../utils/device-registry.js';
 import {
   hashPassword,
@@ -247,8 +248,10 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           email: string;
           role: UserRole;
           shop_name: string;
+          office_start_time: string | null;
+          office_end_time: string | null;
         }>(
-          `SELECT u.id, u.shop_id, u.email, u.role, s.name as shop_name
+          `SELECT u.id, u.shop_id, u.email, u.role, s.name as shop_name, s.office_start_time, s.office_end_time
            FROM app_user u
            JOIN shop s ON u.shop_id = s.id
            WHERE u.id = $1`,
@@ -279,6 +282,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           shop: {
             id: user.shop_id,
             name: user.shop_name,
+            officeStartTime: user.office_start_time ?? null,
+            officeEndTime: user.office_end_time ?? null,
           },
         };
       });
@@ -556,10 +561,16 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           invite.id,
         ]);
 
-        const shopRes = await client.query<{ name: string }>('SELECT name FROM shop WHERE id = $1', [
+        const shopRes = await client.query<{
+          name: string;
+          office_start_time: string | null;
+          office_end_time: string | null;
+        }>('SELECT name, office_start_time, office_end_time FROM shop WHERE id = $1', [
           invite.shop_id,
         ]);
         const shopName = shopRes.rows[0]?.name ?? '';
+        const officeStartTime = shopRes.rows[0]?.office_start_time ?? null;
+        const officeEndTime = shopRes.rows[0]?.office_end_time ?? null;
 
         const tokenData = await createRefreshToken(client, userId, undefined, deviceId);
         const accessToken = signAccessToken({
@@ -593,6 +604,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           shop: {
             id: invite.shop_id,
             name: shopName,
+            officeStartTime,
+            officeEndTime,
           },
         };
       });
@@ -631,8 +644,11 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         permissions: PermissionFlags;
         active: boolean;
         shop_name: string;
+        office_start_time: string | null;
+        office_end_time: string | null;
       }>(
-        `SELECT u.id, u.shop_id, u.username, u.name, u.password_hash, u.role, u.permissions, u.active, s.name as shop_name
+        `SELECT u.id, u.shop_id, u.username, u.name, u.password_hash, u.role, u.permissions, u.active,
+                s.name as shop_name, s.office_start_time, s.office_end_time
          FROM app_user u
          JOIN shop s ON u.shop_id = s.id
          WHERE lower(u.username) = $1`,
@@ -647,6 +663,15 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       if (user.active === false) {
         throw new UnauthorizedError('Account is disabled');
+      }
+
+      if (
+        user.role !== 'OWNER' &&
+        !isWithinOfficeHours(Date.now(), user.office_start_time, user.office_end_time)
+      ) {
+        throw new ForbiddenError(
+          `Staff login is only allowed during office hours (${user.office_start_time} - ${user.office_end_time} IST)`,
+        );
       }
 
       const isValid = await verifyPassword(user.password_hash, pin);
@@ -682,6 +707,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           shop: {
             id: user.shop_id,
             name: user.shop_name,
+            officeStartTime: user.office_start_time ?? null,
+            officeEndTime: user.office_end_time ?? null,
           },
         };
       });

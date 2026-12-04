@@ -882,7 +882,7 @@ async function hydrateEntityRow(
     }
     case 'shop_profile': {
       const res = await client.query(
-        'SELECT id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width FROM shop WHERE id = $1',
+        'SELECT id, name, address, phone, gstin, bill_footer, bill_show_staff, bill_width, office_start_time, office_end_time FROM shop WHERE id = $1',
         [shopId],
       );
       return res.rows[0] ?? null;
