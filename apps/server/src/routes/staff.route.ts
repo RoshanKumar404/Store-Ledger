@@ -279,7 +279,9 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       await client.query('DELETE FROM refresh_token WHERE user_id = $1', [id]);
       const res = await client.query(
         `UPDATE app_user
-         SET active = false, deleted_at = now(), username = NULL
+         SET active = false,
+             deleted_at = now(),
+             username = 'del_' || substring(replace(id::text, '-', '') from 1 for 16)
          WHERE shop_id = $1 AND id = $2 AND role <> 'OWNER' AND deleted_at IS NULL`,
         [owner.shopId, id],
       );
