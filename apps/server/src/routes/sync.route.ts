@@ -46,7 +46,7 @@ function hashPayload(payload: unknown): string {
   return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
-async function appendChangeLog(
+export async function appendChangeLog(
   client: PoolClient,
   shopId: string,
   entity: PullEntity,

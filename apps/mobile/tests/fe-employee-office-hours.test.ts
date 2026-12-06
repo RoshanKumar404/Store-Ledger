@@ -76,4 +76,41 @@ describe('Employee Profile, Stock Requests, Seller Name & Office Hours', () => {
     );
     assert.ok(html.includes('Salesman') && html.includes('Amit Sharma'));
   });
+
+  it('uses synced stock_level plus newer local movements in productRepository.findAllWithStock for staff', async () => {
+    const prodId = 'prod-staff-stock-1';
+    await db.products.upsert({
+      id: prodId,
+      name: 'Parle-G Gold 100g',
+      unit: 'pc',
+      price_paise: 1000,
+      low_stock_milli: 5000,
+    });
+
+    const syncedAt = 1_700_000_000_000;
+    await db.driver.runAsync(
+      `INSERT INTO stock_level (product_id, stock_milli, updated_at) VALUES (?, ?, ?);`,
+      [prodId, 125000, syncedAt],
+    );
+    // Older movement already reflected in stock_level must not double-count
+    await db.stock.recordMovement({
+      product_id: prodId,
+      created_by: 'staff-1',
+      delta_milli: -2000,
+      reason: 'SALE',
+      at: syncedAt - 1000,
+    });
+    // Newer offline movement after last pull must be applied on top
+    await db.stock.recordMovement({
+      product_id: prodId,
+      created_by: 'staff-1',
+      delta_milli: -1000,
+      reason: 'SALE',
+      at: syncedAt + 1000,
+    });
+
+    const items = await db.products.findAllWithStock();
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.stock_milli, 124000);
+  });
 });

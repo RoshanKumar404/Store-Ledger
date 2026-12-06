@@ -7,6 +7,7 @@ import {
   type PermissionFlags,
 } from '@kirana/shared';
 import { requireOwnerRole } from '../middleware/auth.middleware.js';
+import { appendChangeLog } from './sync.route.js';
 import { withTransaction, query } from '../db/query.js';
 import { NotFoundError, ValidationError } from '../errors/app-error.js';
 import { hashPassword } from '../security/index.js';
@@ -165,6 +166,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_UPDATE', 'app_user', $3, $4::jsonb)`,
         [owner.shopId, owner.id, id, JSON.stringify({ role: nextRole, permissions: nextPermissions, name })],
       );
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_upd:${id}:${Date.now()}`);
 
       return { id, role: nextRole, permissions: nextPermissions };
     });
@@ -197,6 +199,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_DEACTIVATE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_deact:${id}:${Date.now()}`);
     });
 
     return reply.code(200).send({ success: true });
@@ -224,6 +227,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_REACTIVATE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_react:${id}:${Date.now()}`);
     });
 
     return reply.code(200).send({ success: true });

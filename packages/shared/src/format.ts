@@ -176,10 +176,9 @@ export function renderBillHtml(
     ? `<div class="meta-row"><span>Customer:</span><span>${escapeHtml(bill.customerName)}${bill.customerNo ? ` (${escapeHtml(bill.customerNo)})` : ''}${bill.customerPhone ? ` · ${escapeHtml(bill.customerPhone)}` : ''}</span></div>`
     : '<div class="meta-row"><span>Customer:</span><span>Walk-in</span></div>';
 
-  const staffBlock =
-    profile.bill_show_staff && bill.staffName
-      ? `<div class="meta-row"><span>Served by:</span><span>${escapeHtml(bill.staffName)}</span></div>`
-      : '';
+  const staffBlock = bill.staffName
+    ? `<div class="meta-row"><span>Served by:</span><span>${escapeHtml(bill.staffName)}</span></div>`
+    : '';
 
   const cancelledWatermark = bill.cancelled
     ? '<div class="watermark">CANCELLED</div>'

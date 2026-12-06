@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import crypto from 'node:crypto';
+import { appendChangeLog } from './sync.route.js';
 import {
   RegisterRequestSchema,
   LoginRequestSchema,
@@ -96,6 +97,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
            VALUES ($1, $2, $3, $4, $5, 'OWNER', now())`,
           [userId, shopId, normalizedEmail, 'Owner', passwordHash],
         );
+        await appendChangeLog(client, shopId, 'user_directory', userId, `user_reg:${userId}`);
 
         // Create Refresh Token
         const tokenData = await createRefreshToken(client, userId);
@@ -555,6 +557,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, true, now())`,
           [userId, invite.shop_id, username, name.trim(), pinHash, invite.role, JSON.stringify(invite.permissions)],
         );
+        await appendChangeLog(client, invite.shop_id, 'user_directory', userId, `user_join:${userId}`);
 
         await client.query('UPDATE staff_invite SET used_at = now(), used_by = $1 WHERE id = $2', [
           userId,

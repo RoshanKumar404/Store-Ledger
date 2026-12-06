@@ -6,6 +6,7 @@ import { migration004 } from './004_v3_projections_and_reviews';
 import { migration005 } from './005_v31_bills_customers_shop';
 import { migration006 } from './006_expense_review';
 import { migration007 } from './007_office_hours';
+import { migration008 } from './008_ensure_sale_columns';
 
 export * from './migration.interface';
 export * from './001_initial_schema';
@@ -15,6 +16,7 @@ export * from './004_v3_projections_and_reviews';
 export * from './005_v31_bills_customers_shop';
 export * from './006_expense_review';
 export * from './007_office_hours';
+export * from './008_ensure_sale_columns';
 
 /**
  * Sequential list of all migrations in ascending order.
@@ -28,4 +30,5 @@ export const migrations: IMigration[] = [
   migration005,
   migration006,
   migration007,
+  migration008,
 ];

@@ -40,8 +40,14 @@ export class ProductRepository implements IProductRepository {
         p.low_stock_milli,
         p.barcode,
         p.deleted_at,
-        COALESCE(SUM(m.delta_milli), 0) AS stock_milli
+        CASE
+          WHEN sl.product_id IS NOT NULL THEN
+            sl.stock_milli + COALESCE(SUM(CASE WHEN m.at > sl.updated_at THEN m.delta_milli ELSE 0 END), 0)
+          ELSE
+            COALESCE(SUM(m.delta_milli), 0)
+        END AS stock_milli
       FROM product p
+      LEFT JOIN stock_level sl ON sl.product_id = p.id
       LEFT JOIN stock_movement m ON m.product_id = p.id
         AND NOT EXISTS (
           SELECT 1 FROM movement_review r
