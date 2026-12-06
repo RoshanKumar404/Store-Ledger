@@ -98,7 +98,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     }>(
       `SELECT id, username, email, name, role, permissions, active, created_at
        FROM app_user
-       WHERE shop_id = $1 AND role <> 'OWNER'
+       WHERE shop_id = $1 AND role <> 'OWNER' AND deleted_at IS NULL
        ORDER BY created_at ASC`,
       [owner.shopId],
     );
@@ -278,7 +278,9 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     await withTransaction(async (client) => {
       await client.query('DELETE FROM refresh_token WHERE user_id = $1', [id]);
       const res = await client.query(
-        'DELETE FROM app_user WHERE shop_id = $1 AND id = $2 AND role <> \'OWNER\'',
+        `UPDATE app_user
+         SET active = false, deleted_at = now(), username = NULL
+         WHERE shop_id = $1 AND id = $2 AND role <> 'OWNER' AND deleted_at IS NULL`,
         [owner.shopId, id],
       );
       if (res.rowCount === 0) {
@@ -290,6 +292,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_DELETE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_del:${id}:${Date.now()}`);
     });
 
     return reply.code(200).send({ success: true });

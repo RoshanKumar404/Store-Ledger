@@ -654,7 +654,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
                 s.name as shop_name, s.office_start_time, s.office_end_time
          FROM app_user u
          JOIN shop s ON u.shop_id = s.id
-         WHERE lower(u.username) = $1`,
+         WHERE lower(u.username) = $1 AND u.deleted_at IS NULL`,
         [normalizedUsername],
       );
 
