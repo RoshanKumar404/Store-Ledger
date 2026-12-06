@@ -17,6 +17,7 @@ import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { PosService } from '../services/pos.service';
 import { CustomerService } from '../services/customer.service';
+import { runSyncCycle } from '../services/sync.service';
 import { useCart, CartItem } from '../hooks/useCart';
 import { useSessionStore } from '../store/session.store';
 import { useCan } from '../hooks/useCan';
@@ -62,10 +63,11 @@ function parseBillDateToTimestamp(dateStr: string): number {
 
 interface SellScreenProps {
   onBack?: () => void;
+  onOpenAccount?: () => void;
   onProceedToCheckout?: (cartItems: CartItem[], totalPaise: number) => void;
 }
 
-export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
+export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellScreenProps) {
   const {
     items: cartItems,
     itemCount,
@@ -271,6 +273,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
       setBillDate(getTodayDateString());
       setCompletedReceipt(result);
       loadProducts();
+      runSyncCycle().catch(() => {});
       if (onProceedToCheckout) {
         onProceedToCheckout([], result.totalPaise);
       }
@@ -329,7 +332,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
 
   const horizontalColumns = useMemo(() => {
     const cols: ProductWithStock[][] = [];
-    const rows = 4; // 4 stacked items per horizontal column
+    const rows = 5; // 5 stacked items per horizontal column
     for (let i = 0; i < displayedProducts.length; i += rows) {
       cols.push(displayedProducts.slice(i, i + rows));
     }
@@ -441,6 +444,27 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
             >
               <Ionicons name="trash-outline" size={13} color="#DC2626" style={{ marginRight: 3 }} />
               <Text style={styles.clearBtnText}>Clear</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {onOpenAccount ? (
+            <TouchableOpacity
+              onPress={onOpenAccount}
+              accessibilityLabel="Open staff profile and settings"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: theme.colors.surface.input,
+                borderWidth: 1,
+                borderColor: theme.colors.surface.border,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Ionicons name="person-outline" size={20} color={theme.colors.text.primary} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -867,7 +891,7 @@ export function SellScreen({ onBack, onProceedToCheckout }: SellScreenProps) {
         onClose={() => setShowMyBills(false)}
       />
 
-      {/* Post-Checkout Receipt Screen (§FE-42) */}
+      {/* Post-Checkout Receipt Screen (§FE-2) */}
       <ReceiptModal
         visible={!!completedReceipt}
         saleId={completedReceipt?.saleId ?? null}
@@ -909,7 +933,8 @@ const styles = StyleSheet.create({
   },
   headerTitleGroup: {
     flex: 1,
-    marginRight: 12,
+    minWidth: 0,
+    marginRight: 8,
   },
   headerTitle: {
     fontFamily: theme.typography.fontFamily.bold,

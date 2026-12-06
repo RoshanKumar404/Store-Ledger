@@ -333,7 +333,7 @@ export default function DashboardScreen() {
     }
 
     if (activeDockTab === 'STOCK' && canViewStock) {
-      return <ProductCatalogScreen onBack={handleBackToDefault} />;
+      return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} />;
     }
 
     if (activeDockTab === 'CUSTOMERS') {
@@ -344,6 +344,7 @@ export default function DashboardScreen() {
       return (
         <SellScreen
           onBack={handleBackToDefault}
+          onOpenAccount={() => setShowAccountModal(true)}
           onProceedToCheckout={async (cartItems) => {
             const db = await getDatabase();
             await db.sales.executeCheckout({
@@ -366,11 +367,12 @@ export default function DashboardScreen() {
       return (
         <SellScreen
           onBack={handleBackToDefault}
+          onOpenAccount={() => setShowAccountModal(true)}
           onProceedToCheckout={() => {}}
         />
       );
     }
-    return <ProductCatalogScreen onBack={handleBackToDefault} />;
+    return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} />;
   };
 
   const availableTabs = DOCK_TABS.filter((tab) => {

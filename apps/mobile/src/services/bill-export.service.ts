@@ -43,7 +43,7 @@ export async function getLocalShopProfile(db: AppDatabase): Promise<BillProfileD
   return {
     name: shop?.name || 'Kirana Store',
     bill_footer: 'Thank you, visit again!',
-    bill_show_staff: false,
+    bill_show_staff: true,
     bill_width: 'MM80',
   };
 }

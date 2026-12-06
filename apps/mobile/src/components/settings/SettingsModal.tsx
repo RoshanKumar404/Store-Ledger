@@ -95,6 +95,21 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
     try {
       const list = await listStaff();
       setStaffList(list);
+      const db = await getDatabase();
+      for (const m of list) {
+        await db.driver
+          .runAsync(
+            `INSERT INTO user_directory (id, name, display_name, role, active)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               display_name = excluded.display_name,
+               role = excluded.role,
+               active = excluded.active;`,
+            [m.id, m.username, m.name || m.username, m.role, m.active ? 1 : 0],
+          )
+          .catch(() => {});
+      }
     } catch {
       // Handled silently
     }
@@ -403,7 +418,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     activeOpacity={0.8}
                     accessibilityLabel="Create staff invite code"
                   >
-                    <Ionicons name="person-add-outline" size={16} color={theme.colors.text.inverse} />
+                    <Ionicons name="person-add-outline" size={16} color="#C2410C" />
                     <Text style={styles.createInviteBtnText}>Invite Staff</Text>
                   </TouchableOpacity>
 
@@ -411,11 +426,11 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     <View style={styles.staffList}>
                       {staffList.map((member) => (
                         <View key={member.id} style={styles.staffRow}>
-                          <View style={{ flex: 1 }}>
+                          <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
                             <Text style={styles.staffName} numberOfLines={1}>
                               {member.name || member.username}
                             </Text>
-                            <Text style={styles.staffUsername}>
+                            <Text style={styles.staffUsername} numberOfLines={1}>
                               @{member.username} · {member.role}
                             </Text>
                           </View>
@@ -426,7 +441,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                               onPress={() => openEditPermissions(member)}
                               accessibilityLabel={`Edit permissions for ${member.name || member.username}`}
                             >
-                              <Ionicons name="options-outline" size={16} color={theme.colors.text.primary} />
+                              <Ionicons name="options-outline" size={18} color="#1E293B" />
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -434,7 +449,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                               onPress={() => handleResetPin(member)}
                               accessibilityLabel={`Reset PIN for ${member.name || member.username}`}
                             >
-                              <Ionicons name="key-outline" size={16} color={theme.colors.text.primary} />
+                              <Ionicons name="key-outline" size={18} color="#1E293B" />
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -444,8 +459,8 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                             >
                               <Ionicons
                                 name={member.active ? 'pause-circle-outline' : 'play-circle-outline'}
-                                size={16}
-                                color={member.active ? theme.colors.brand.amberDark : theme.colors.financial.sales}
+                                size={18}
+                                color={member.active ? '#B45309' : '#15803D'}
                               />
                             </TouchableOpacity>
 
@@ -454,7 +469,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                               onPress={() => handleDeleteStaff(member)}
                               accessibilityLabel={`Delete ${member.name || member.username}`}
                             >
-                              <Ionicons name="trash-outline" size={16} color={theme.colors.financial.expense} />
+                              <Ionicons name="trash-outline" size={18} color="#DC2626" />
                             </TouchableOpacity>
                           </View>
                         </View>
@@ -1267,12 +1282,16 @@ const styles = StyleSheet.create({
   },
   staffActions: {
     flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
     gap: 6,
   },
   staffActionBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
     backgroundColor: theme.colors.surface.input,
     borderWidth: 1,
     borderColor: theme.colors.surface.border,

@@ -124,7 +124,8 @@ export function ShopProfileModal({ visible, onClose }: ShopProfileModalProps) {
       Alert.alert('Saved', 'Shop & bill profile updated.');
       onClose();
     } catch (err: any) {
-      Alert.alert('Save Failed', err?.message || 'Unable to save shop profile.');
+      const msg = err?.message || (typeof err === 'string' ? err : JSON.stringify(err)) || 'Unable to save shop profile.';
+      Alert.alert('Save Failed', msg);
     } finally {
       setSaving(false);
     }

@@ -17,14 +17,16 @@ import { useProducts } from '../hooks/useProducts';
 import { ProductCard } from '../components/products/ProductCard';
 import { ProductFormModal } from '../components/products/ProductFormModal';
 import { StockSheetModal } from '../components/products/StockSheetModal';
+import { runSyncCycle } from '../services/sync.service';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 interface ProductCatalogScreenProps {
   onBack?: () => void;
+  onOpenAccount?: () => void;
 }
 
-export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
+export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogScreenProps) {
   const {
     products,
     loading,
@@ -74,10 +76,12 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
 
   const handleStockSuccess = useCallback(() => {
     refresh();
+    runSyncCycle().catch(() => {});
   }, [refresh]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
+    await runSyncCycle().catch(() => {});
     await refresh();
     setIsRefreshing(false);
   }, [refresh]);
@@ -87,6 +91,7 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
     setIsSeeding(true);
     try {
       await seedSampleProducts();
+      runSyncCycle().catch(() => {});
     } finally {
       setIsSeeding(false);
     }
@@ -116,9 +121,29 @@ export function ProductCatalogScreen({ onBack }: ProductCatalogScreenProps) {
           </TouchableOpacity>
         ) : null}
         <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>Products & Inventory</Text>
-          <Text style={styles.headerSubtitle}>Products & Stock Inventory</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>Products & Inventory</Text>
+          <Text style={styles.headerSubtitle} numberOfLines={1}>Products & Stock Inventory</Text>
         </View>
+        {onOpenAccount ? (
+          <TouchableOpacity
+            onPress={onOpenAccount}
+            accessibilityLabel="Open staff profile and settings"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: theme.colors.surface.input,
+              borderWidth: 1,
+              borderColor: theme.colors.surface.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Ionicons name="person-outline" size={20} color={theme.colors.text.primary} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* Search Input Bar */}
@@ -303,7 +328,8 @@ const styles = StyleSheet.create({
   },
   headerTitleGroup: {
     flex: 1,
-    marginRight: 12,
+    minWidth: 0,
+    marginRight: 8,
   },
   headerTitle: {
     fontFamily: theme.typography.fontFamily.bold,

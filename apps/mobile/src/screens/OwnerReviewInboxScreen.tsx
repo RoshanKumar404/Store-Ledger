@@ -87,7 +87,17 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
   }, [user?.id]);
 
   useEffect(() => {
-    loadPendingItems();
+    let active = true;
+    (async () => {
+      await loadPendingItems();
+      await runSyncCycle().catch(() => {});
+      if (active) {
+        await loadPendingItems();
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [loadPendingItems]);
 
   // Bulk Verify up to 50 unflagged sales (§FE-32, §BE-28)
