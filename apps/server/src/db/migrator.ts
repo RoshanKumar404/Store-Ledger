@@ -27,7 +27,10 @@ export class DatabaseMigrator {
 
   constructor(pool?: Pool, migrationsDir?: string) {
     this.pool = pool || getDbPool();
-    this.migrationsDir = migrationsDir || path.resolve(__dirname, '../migrations');
+    const defaultDir = path.resolve(__dirname, '../migrations');
+    const srcFallbackDir = path.resolve(__dirname, '../../src/migrations');
+    this.migrationsDir =
+      migrationsDir || (fs.existsSync(defaultDir) ? defaultDir : srcFallbackDir);
   }
 
   /**
