@@ -166,7 +166,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_UPDATE', 'app_user', $3, $4::jsonb)`,
         [owner.shopId, owner.id, id, JSON.stringify({ role: nextRole, permissions: nextPermissions, name })],
       );
-      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_upd:${id}:${Date.now()}`);
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, crypto.randomUUID());
 
       return { id, role: nextRole, permissions: nextPermissions };
     });
@@ -199,7 +199,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_DEACTIVATE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
-      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_deact:${id}:${Date.now()}`);
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, crypto.randomUUID());
     });
 
     return reply.code(200).send({ success: true });
@@ -227,7 +227,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_REACTIVATE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
-      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_react:${id}:${Date.now()}`);
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, crypto.randomUUID());
     });
 
     return reply.code(200).send({ success: true });
@@ -294,7 +294,7 @@ export const staffRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
          VALUES ($1, $2, 'STAFF_DELETE', 'app_user', $3, '{}'::jsonb)`,
         [owner.shopId, owner.id, id],
       );
-      await appendChangeLog(client, owner.shopId, 'user_directory', id, `user_del:${id}:${Date.now()}`);
+      await appendChangeLog(client, owner.shopId, 'user_directory', id, crypto.randomUUID());
     });
 
     return reply.code(200).send({ success: true });
