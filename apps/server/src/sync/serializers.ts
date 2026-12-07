@@ -144,6 +144,7 @@ export function serializeEntityRow(
         id: row.id,
         bill_no: row.bill_no ?? null,
         customer_id: row.customer_id,
+        created_by: row.created_by,
         total_paise: row.total_paise,
         payment: row.payment,
         sold_at: row.sold_at,
