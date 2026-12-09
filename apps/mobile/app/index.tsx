@@ -141,8 +141,6 @@ export default function DashboardScreen() {
   const canSell = useCan('sell');
   const canViewReports = useCan('view_reports');
   const canViewStock = useCan('stock_view');
-  const canAddExpense = useCan('expense_add');
-  const canProposeStock = useCan('stock_propose');
 
   // Compute allowed default tab based on capability abstraction
   const defaultTab: DockTab = canViewReports
@@ -212,13 +210,21 @@ export default function DashboardScreen() {
 
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        requestSync('foreground_5m').catch(() => {});
+        requestSync('foreground_poll').catch(() => {});
       }
-    }, 5 * 60 * 1000);
+    }, 30_000);
+
+    const outboxWatcher = setInterval(() => {
+      const { pendingOpsCount: pending, syncStatus: status } = useSessionStore.getState();
+      if (AppState.currentState === 'active' && pending > 0 && status !== 'SYNCING') {
+        requestSync('outbox_retry_watcher').catch(() => {});
+      }
+    }, 10_000);
 
     return () => {
       sub.remove();
       clearInterval(timer);
+      clearInterval(outboxWatcher);
       setOutboxEnqueueListener(null);
     };
   }, [isAuthenticated]);
@@ -379,7 +385,7 @@ export default function DashboardScreen() {
     if (tab.id === 'REPORT') return canViewReports;
     if (tab.id === 'SALES') return canSell;
     if (tab.id === 'STOCK') return canViewStock;
-    if (tab.id === 'ADD') return canSell || canAddExpense || canProposeStock;
+    if (tab.id === 'ADD') return user?.role === 'OWNER';
     return true;
   });
 

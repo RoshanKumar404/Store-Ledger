@@ -15,8 +15,34 @@ import {
   clearAuthSession,
   getAuthSession,
 } from '../security/secure-store';
-import { resetDatabaseInstance } from '../db';
+import * as SecureStore from 'expo-secure-store';
+import { getDatabase, resetDatabaseInstance } from '../db';
 import { resetSyncEngine } from '../services/sync.service';
+
+const DEVICE_ID_KEY = 'kirana_stable_device_id';
+
+async function getStableDeviceId(explicit?: string): Promise<string> {
+  if (explicit) return explicit;
+  try {
+    const existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
+    if (existing) return existing;
+    const created = 'dev_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+    await SecureStore.setItemAsync(DEVICE_ID_KEY, created);
+    return created;
+  } catch {
+    return 'dev_' + Math.random().toString(36).substring(2, 12);
+  }
+}
+
+async function persistDeviceCode(deviceCode?: string | null): Promise<void> {
+  if (!deviceCode) return;
+  try {
+    const db = await getDatabase();
+    await db.syncState.setDeviceCode(deviceCode);
+  } catch {
+    // Ignore if DB is not ready
+  }
+}
 
 /**
  * Single-flight token refresh promise.
@@ -172,6 +198,7 @@ export async function register(
     user: session.user,
     shop: session.shop,
   });
+  await persistDeviceCode(session.deviceCode);
 
   return session;
 }
@@ -233,6 +260,7 @@ export async function login(
     user: session.user,
     shop: session.shop,
   });
+  await persistDeviceCode(session.deviceCode);
 
   return session;
 }
@@ -533,7 +561,7 @@ export async function joinStaff(params: {
   serverUrlOverride?: string;
 }): Promise<AuthResponse> {
   const baseUrl = resolveServerUrl(params.serverUrlOverride);
-  const deviceId = params.deviceId || 'device_' + Math.random().toString(36).substring(2, 10);
+  const deviceId = await getStableDeviceId(params.deviceId);
 
   const res = await fetch(`${baseUrl}/auth/join`, {
     method: 'POST',
@@ -565,6 +593,7 @@ export async function joinStaff(params: {
     user: parsed.user,
     shop: parsed.shop,
   });
+  await persistDeviceCode(parsed.deviceCode);
   return parsed;
 }
 
@@ -578,7 +607,7 @@ export async function staffLogin(params: {
   serverUrlOverride?: string;
 }): Promise<AuthResponse> {
   const baseUrl = resolveServerUrl(params.serverUrlOverride);
-  const deviceId = params.deviceId || 'device_' + Math.random().toString(36).substring(2, 10);
+  const deviceId = await getStableDeviceId(params.deviceId);
 
   const res = await fetch(`${baseUrl}/auth/staff-login`, {
     method: 'POST',
@@ -609,6 +638,7 @@ export async function staffLogin(params: {
     user: parsed.user,
     shop: parsed.shop,
   });
+  await persistDeviceCode(parsed.deviceCode);
   return parsed;
 }
 

@@ -169,6 +169,52 @@ export class TodayService {
   }
 
   /**
+   * Returns daily collection cards for the last `daysCount` IST days (newest first).
+   */
+  async getRecentDayCollections(daysCount: number = 14): Promise<DayCollectionSummary[]> {
+    const now = Date.now();
+    const todayStart = getIstDayStart(now);
+    const firstStart = todayStart - (daysCount - 1) * 86_400_000;
+    const todayEnd = getIstDayEnd(now);
+
+    const rows = await this.db.sales.getDailySalesBetween(firstStart, todayEnd);
+    const byDateKey = new Map<string, { paise: number; count: number }>();
+    for (const r of rows) {
+      byDateKey.set(r.date, { paise: r.total_paise, count: r.count });
+    }
+
+    const result: DayCollectionSummary[] = [];
+    for (let i = 0; i < daysCount; i++) {
+      const startOfDayMs = todayStart - i * 86_400_000;
+      const endOfDayMs = getIstDayEnd(startOfDayMs);
+      const istDate = new Date(startOfDayMs + 19_800_000);
+      const yyyy = istDate.getUTCFullYear();
+      const mm = String(istDate.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(istDate.getUTCDate()).padStart(2, '0');
+      const dateKey = `${yyyy}-${mm}-${dd}`;
+      const shortLabel = istDate.toLocaleDateString('en-IN', {
+        timeZone: 'UTC',
+        day: 'numeric',
+        month: 'short',
+      });
+      const stats = byDateKey.get(dateKey);
+
+      result.push({
+        dateKey,
+        shortLabel: i === 0 ? 'Today' : i === 1 ? 'Yesterday' : shortLabel,
+        subLabel: shortLabel,
+        startOfDayMs,
+        endOfDayMs,
+        totalPaise: stats?.paise ?? 0,
+        billsCount: stats?.count ?? 0,
+        isToday: i === 0,
+      });
+    }
+
+    return result;
+  }
+
+  /**
    * Computes monthly Udhaar (credit given & collected) separately for a given month.
    */
   async getMonthlyUdhaarSummary(
@@ -197,6 +243,17 @@ export class TodayService {
       netUdhaarPaise: udhaarGivenPaise - udhaarCollectedPaise,
     };
   }
+}
+
+export interface DayCollectionSummary {
+  dateKey: string;
+  shortLabel: string;
+  subLabel: string;
+  startOfDayMs: number;
+  endOfDayMs: number;
+  totalPaise: number;
+  billsCount: number;
+  isToday: boolean;
 }
 
 export interface MonthlyUdhaarSummary {

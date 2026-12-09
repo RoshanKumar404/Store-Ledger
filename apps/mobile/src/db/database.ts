@@ -194,7 +194,7 @@ export class AppDatabase {
                 String(r.id),
                 String(r.name),
                 String(r.unit),
-                Number(r.price_paise),
+                Number(r.price_paise ?? 0),
                 Number(r.low_stock_milli ?? 0),
                 r.barcode ? String(r.barcode) : null,
                 r.deleted_at ? toEpochMs(r.deleted_at) : null,

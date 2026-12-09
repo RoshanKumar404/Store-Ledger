@@ -65,15 +65,13 @@ export class ProductRepository implements IProductRepository {
       params.push(pattern, cleanTerm);
     }
 
-    sql += ` GROUP BY p.id`;
+    sql += ` GROUP BY p.id ORDER BY p.name COLLATE NOCASE ASC;`;
 
+    const rows = await this.driver.getAllAsync<ProductWithStock>(sql, params);
     if (lowStockOnly) {
-      sql += ` HAVING stock_milli <= p.low_stock_milli`;
+      return rows.filter((p) => p.stock_milli <= p.low_stock_milli);
     }
-
-    sql += ` ORDER BY p.name COLLATE NOCASE ASC;`;
-
-    return await this.driver.getAllAsync<ProductWithStock>(sql, params);
+    return rows;
   }
 
   async upsert(product: ProductInput): Promise<void> {

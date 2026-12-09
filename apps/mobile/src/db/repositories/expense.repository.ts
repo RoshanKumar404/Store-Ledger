@@ -7,6 +7,31 @@ import type {
 } from './interfaces/expense.interface';
 import { generateUuid } from '../utils/id-generator';
 
+const SERVER_EXPENSE_CATEGORIES = new Set([
+  'RENT',
+  'POWER',
+  'TRANSPORT',
+  'SALARY',
+  'REPAIR',
+  'TEA_SNACKS',
+  'OTHER',
+]);
+
+export function normalizeExpenseCategoryForSync(category: string): string {
+  switch (category) {
+    case 'STAFF_SALARY':
+      return 'SALARY';
+    case 'ELECTRICITY':
+      return 'POWER';
+    case 'TEA_FOOD':
+      return 'TEA_SNACKS';
+    case 'GODOWN':
+      return 'OTHER';
+    default:
+      return SERVER_EXPENSE_CATEGORIES.has(category) ? category : 'OTHER';
+  }
+}
+
 export class ExpenseRepository implements IExpenseRepository {
   constructor(private driver: ISqliteDriver) {}
 
@@ -27,7 +52,7 @@ export class ExpenseRepository implements IExpenseRepository {
 
       const payload = {
         id,
-        category: input.category,
+        category: normalizeExpenseCategoryForSync(input.category),
         amount_paise: input.amount_paise,
         paid_from: paymentMode === 'CASH' ? 'TILL' : 'OWNER',
         note,

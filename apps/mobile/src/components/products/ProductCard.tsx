@@ -1,11 +1,12 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { theme } from '../../theme/tokens';
+import { useCan } from '../../hooks/useCan';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 
 interface ProductCardProps {
   product: ProductWithStock;
-  onEdit: (product: ProductWithStock) => void;
+  onEdit?: (product: ProductWithStock) => void;
   onManageStock?: (product: ProductWithStock) => void;
 }
 
@@ -33,6 +34,7 @@ export const ProductCard = React.memo(function ProductCard({
   onEdit,
   onManageStock,
 }: ProductCardProps) {
+  const canViewPrice = useCan('price_view');
   const isNegativeStock = product.stock_milli < 0;
   const isLowStock = !isNegativeStock && product.stock_milli <= product.low_stock_milli;
   const priceRupees = (product.price_paise / 100).toFixed(2);
@@ -57,7 +59,7 @@ export const ProductCard = React.memo(function ProductCard({
         ) : null}
 
         <View style={styles.detailsRow}>
-          <Text style={styles.priceText}>₹{priceRupees}</Text>
+          {canViewPrice ? <Text style={styles.priceText}>₹{priceRupees}</Text> : null}
 
           <View
             style={[
@@ -99,21 +101,23 @@ export const ProductCard = React.memo(function ProductCard({
       <View style={styles.buttonGroup}>
         <TouchableOpacity
           style={styles.addStockQuickBtn}
-          onPress={() => (onManageStock ? onManageStock(product) : onEdit(product))}
+          onPress={() => (onManageStock ? onManageStock(product) : onEdit?.(product))}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
         >
           <Text style={styles.addStockQuickText}>+ Stock</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.editButton}
-          onPress={() => onEdit(product)}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-        >
-          <Text style={styles.editButtonText}>Edit</Text>
-        </TouchableOpacity>
+        {onEdit ? (
+          <TouchableOpacity
+            style={styles.editButton}
+            onPress={() => onEdit(product)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <Text style={styles.editButtonText}>Edit</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   );

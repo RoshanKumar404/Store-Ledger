@@ -14,15 +14,24 @@ import {
   Easing,
   Modal,
   FlatList,
+  TextInput,
+  Alert,
 } from 'react-native';
 import { theme } from '../theme/tokens';
+import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
 import { getDatabase } from '../db';
-import { TodayService, type TodaySummary, type MonthlyUdhaarSummary } from '../services/today.service';
+import {
+  TodayService,
+  type TodaySummary,
+  type MonthlyUdhaarSummary,
+  type DayCollectionSummary,
+} from '../services/today.service';
 import { StockRequestService } from '../services/stock-request.service';
 import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
 import { StockSheetModal } from '../components/products/StockSheetModal';
 import { StockRequestsModal } from '../components/products/StockRequestsModal';
 import { CashCloseModal } from '../components/pos/CashCloseModal';
+import { MyBillsModal } from '../components/pos/MyBillsModal';
 import { SyncHealthModal } from '../components/settings/SyncHealthModal';
 import { OwnerReviewInboxScreen } from './OwnerReviewInboxScreen';
 import { useSessionStore } from '../store/session.store';
@@ -60,6 +69,61 @@ export function TodayScreen({
   const [showCashClose, setShowCashClose] = useState(false);
   const [boughtModalTitle, setBoughtModalTitle] = useState<string | null>(null);
   const [boughtItems, setBoughtItems] = useState<PurchasedItemDetail[]>([]);
+  const [selectedDateMs, setSelectedDateMs] = useState<number>(() => Date.now());
+  const [dayCollections, setDayCollections] = useState<DayCollectionSummary[]>([]);
+  const [dayBillsFilter, setDayBillsFilter] = useState<{
+    startMs: number;
+    endMs: number;
+    label: string;
+  } | null>(null);
+  const [datePickerVisible, setDatePickerVisible] = useState(false);
+  const [pickDay, setPickDay] = useState('');
+  const [pickMonth, setPickMonth] = useState('');
+  const [pickYear, setPickYear] = useState('');
+
+  const handleOpenDatePicker = useCallback(() => {
+    const ist = new Date(selectedDateMs + 19_800_000);
+    setPickDay(String(ist.getUTCDate()).padStart(2, '0'));
+    setPickMonth(String(ist.getUTCMonth() + 1).padStart(2, '0'));
+    setPickYear(String(ist.getUTCFullYear()));
+    setDatePickerVisible(true);
+  }, [selectedDateMs]);
+
+  const handleApplyPickedDate = useCallback(
+    (openBills: boolean) => {
+      const d = parseInt(pickDay, 10);
+      const m = parseInt(pickMonth, 10);
+      const y = parseInt(pickYear, 10);
+      if (!Number.isFinite(d) || !Number.isFinite(m) || !Number.isFinite(y) || d < 1 || d > 31 || m < 1 || m > 12 || y < 2020 || y > 2100) {
+        Alert.alert('Invalid Date', 'Please enter a valid DD, MM, and YYYY.');
+        return;
+      }
+      const probe = new Date(Date.UTC(y, m - 1, d, 6, 30, 0));
+      if (probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) {
+        Alert.alert('Invalid Date', 'That calendar date does not exist.');
+        return;
+      }
+      const ms = probe.getTime();
+      setSelectedDateMs(ms);
+      setDatePickerVisible(false);
+      if (openBills) {
+        const label = probe.toLocaleDateString('en-IN', {
+          timeZone: 'UTC',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        setDayBillsFilter({
+          startMs: getIstDayStart(ms),
+          endMs: getIstDayEnd(ms),
+          label,
+        });
+      }
+    },
+    [pickDay, pickMonth, pickYear],
+  );
+
+  const isSelectedToday = getIstDayStart(selectedDateMs) === getIstDayStart(Date.now());
 
   const handleOpenBoughtList = useCallback(
     async (scope: 'DAY' | 'MONTH') => {
@@ -73,13 +137,15 @@ export function TodayScreen({
         const end = scope === 'DAY' ? summary?.endOfDayMs ?? now : now;
         const rows = await db.stockPurchases.listPurchasedItemsBetween(start, end);
         setBoughtItems(rows);
-        setBoughtModalTitle(scope === 'DAY' ? 'Items Bought Today' : 'Items Bought This Month');
+        const dayTitle = isSelectedToday ? 'Items Bought Today' : `Items Bought · ${summary?.dateFormatted ?? ''}`;
+        setBoughtModalTitle(scope === 'DAY' ? dayTitle : 'Items Bought This Month');
       } catch {
         setBoughtItems([]);
-        setBoughtModalTitle(scope === 'DAY' ? 'Items Bought Today' : 'Items Bought This Month');
+        const dayTitle = isSelectedToday ? 'Items Bought Today' : `Items Bought · ${summary?.dateFormatted ?? ''}`;
+        setBoughtModalTitle(scope === 'DAY' ? dayTitle : 'Items Bought This Month');
       }
     },
-    [summary?.startOfDayMs, summary?.endOfDayMs],
+    [summary?.startOfDayMs, summary?.endOfDayMs, summary?.dateFormatted, isSelectedToday],
   );
 
   const shop = useSessionStore((state) => state.shop);
@@ -93,14 +159,16 @@ export function TodayScreen({
       const db = await getDatabase();
       const todayService = new TodayService(db);
       const reqService = new StockRequestService(db);
-      const [data, pendingReqs, monthUdhaar] = await Promise.all([
-        todayService.getTodaySummary(),
+      const [data, pendingReqs, monthUdhaar, recentDays] = await Promise.all([
+        todayService.getTodaySummary(selectedDateMs),
         reqService.getPendingCount(),
         todayService.getMonthlyUdhaarSummary(udhaarYear, udhaarMonth),
+        todayService.getRecentDayCollections(7),
       ]);
       setSummary(data);
       setPendingRequestsCount(pendingReqs);
       setMonthlyUdhaar(monthUdhaar);
+      setDayCollections(recentDays);
       setGraphRefreshTick((t) => t + 1);
     } catch {
       // Handled silently
@@ -108,7 +176,7 @@ export function TodayScreen({
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [udhaarYear, udhaarMonth]);
+  }, [udhaarYear, udhaarMonth, selectedDateMs]);
 
   useEffect(() => {
     loadSummary();
@@ -276,15 +344,38 @@ export function TodayScreen({
           {/* Executive Summary Banner */}
           <View style={styles.heroCard}>
             <View style={styles.heroHeader}>
-              <View>
-                <Text style={styles.heroLabel}>Today&apos;s total sales</Text>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <View style={styles.heroLabelRow}>
+                  <Text style={styles.heroLabel}>
+                    {isSelectedToday ? "Today's total sales" : summary?.dateFormatted || 'Selected day sales'}
+                  </Text>
+                  {!isSelectedToday ? (
+                    <TouchableOpacity
+                      style={styles.backTodayChip}
+                      onPress={() => setSelectedDateMs(Date.now())}
+                    >
+                      <Text style={styles.backTodayText}>Back to Today</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
                 <Text style={styles.heroAmount}>₹{totalSalesRupees}</Text>
               </View>
-              <View style={styles.billCountBadge}>
+              <TouchableOpacity
+                style={styles.billCountBadge}
+                activeOpacity={0.75}
+                onPress={() => {
+                  if (!summary) return;
+                  setDayBillsFilter({
+                    startMs: summary.startOfDayMs,
+                    endMs: summary.endOfDayMs,
+                    label: isSelectedToday ? 'Today' : summary.dateFormatted,
+                  });
+                }}
+              >
                 <Text style={styles.billCountText}>
-                  {summary?.salesCount ?? 0} {summary?.salesCount === 1 ? 'bill' : 'bills'}
+                  {summary?.salesCount ?? 0} {summary?.salesCount === 1 ? 'bill' : 'bills'} ›
                 </Text>
-              </View>
+              </TouchableOpacity>
             </View>
 
             {/* Quick Action to open POS */}
@@ -297,6 +388,59 @@ export function TodayScreen({
               />
             ) : null}
           </View>
+
+          {/* Daily Collection Date Cards (7 days + Pick Date) */}
+          {dayCollections.length > 0 ? (
+            <View style={styles.dayCardsSection}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Daily collections</Text>
+                <TouchableOpacity
+                  onPress={handleOpenDatePicker}
+                  style={styles.pickDateBtn}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.pickDateBtnText}>Pick Date ›</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.dayCardsScroll}
+              >
+                {dayCollections.map((dc) => {
+                  const isActive = getIstDayStart(selectedDateMs) === dc.startOfDayMs;
+                  return (
+                    <TouchableOpacity
+                      key={dc.dateKey}
+                      style={[styles.dayCard, isActive && styles.dayCardActive]}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setSelectedDateMs(dc.startOfDayMs + 43_200_000);
+                        setDayBillsFilter({
+                          startMs: dc.startOfDayMs,
+                          endMs: dc.endOfDayMs,
+                          label: dc.isToday ? `Today (${dc.subLabel})` : dc.subLabel,
+                        });
+                      }}
+                    >
+                      <Text style={[styles.dayCardDate, isActive && styles.dayCardDateActive]}>
+                        {dc.shortLabel}
+                      </Text>
+                      <Text style={[styles.dayCardSub, isActive && styles.dayCardSubActive]}>
+                        {dc.subLabel}
+                      </Text>
+                      <Text style={[styles.dayCardAmount, isActive && styles.dayCardAmountActive]}>
+                        ₹{(dc.totalPaise / 100).toFixed(0)}
+                      </Text>
+                      <Text style={[styles.dayCardBills, isActive && styles.dayCardSubActive]}>
+                        {dc.billsCount} {dc.billsCount === 1 ? 'bill' : 'bills'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
 
           {/* Four Executive KPI Cards */}
           <View style={styles.sectionHeaderRow}>
@@ -361,11 +505,11 @@ export function TodayScreen({
 
           <View style={styles.gridRow}>
             <View style={styles.metricCard}>
-              <Text style={styles.metricLabel}>Today&apos;s Expenses</Text>
+              <Text style={styles.metricLabel}>{isSelectedToday ? "Today's Expenses" : 'Day Expenses'}</Text>
               <Text style={styles.metricAmount}>₹{expensesRupees}</Text>
               <View style={styles.kpiSubRow}>
                 <View style={[styles.statusDot, { backgroundColor: theme.colors.financial.expense }]} />
-                <Text style={styles.metricSubAmber}>Shop spend today</Text>
+                <Text style={styles.metricSubAmber}>{isSelectedToday ? 'Shop spend today' : 'Shop spend on day'}</Text>
               </View>
             </View>
 
@@ -385,9 +529,9 @@ export function TodayScreen({
               containerStyle={{ flex: 1 }}
               style={styles.metricCard}
               onPress={() => handleOpenBoughtList('DAY')}
-              accessibilityLabel="View items bought today"
+              accessibilityLabel="View items bought on selected day"
             >
-              <Text style={styles.metricLabel}>Bought Today</Text>
+              <Text style={styles.metricLabel}>{isSelectedToday ? 'Bought Today' : 'Bought (Day)'}</Text>
               <Text style={styles.metricAmount}>₹{dailyPurchasesRupees}</Text>
               <View style={styles.kpiSubRow}>
                 <View style={[styles.statusDot, { backgroundColor: theme.colors.brand.accent }]} />
@@ -493,7 +637,19 @@ export function TodayScreen({
           </View>
 
           {/* Sales Monthly & Daily Revenue Sine-Wave Graph (Owner Only) */}
-          {canViewReports ? <SalesMonthlyGraph onRefreshTrigger={graphRefreshTick} /> : null}
+          {canViewReports ? (
+            <SalesMonthlyGraph
+              onRefreshTrigger={graphRefreshTick}
+              onSelectDay={(dayMs) => setSelectedDateMs(dayMs)}
+              onOpenDayBills={(dayMs, dp) =>
+                setDayBillsFilter({
+                  startMs: getIstDayStart(dayMs),
+                  endMs: getIstDayEnd(dayMs),
+                  label: dp.dateStr,
+                })
+              }
+            />
+          ) : null}
 
           {/* Compact Low-Stock Table */}
           <View style={styles.lowStockSection}>
@@ -632,6 +788,81 @@ export function TodayScreen({
         onClose={() => setShowSyncHealth(false)}
         onSynced={loadSummary}
       />
+
+      {/* Day Bills Modal */}
+      <MyBillsModal
+        visible={!!dayBillsFilter}
+        dayFilter={dayBillsFilter}
+        onClose={() => setDayBillsFilter(null)}
+      />
+
+      {/* Direct Date Picker Modal */}
+      <Modal
+        visible={datePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDatePickerVisible(false)}
+      >
+        <View style={styles.dateOverlay}>
+          <View style={styles.dateSheet}>
+            <View style={styles.dateHeader}>
+              <Text style={styles.dateTitle}>Jump to Date</Text>
+              <TouchableOpacity onPress={() => setDatePickerVisible(false)}>
+                <Text style={styles.dateClose}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.dateInputRow}>
+              <View style={styles.dateFieldCol}>
+                <Text style={styles.dateFieldLabel}>Day (DD)</Text>
+                <TextInput
+                  style={styles.dateFieldInput}
+                  value={pickDay}
+                  onChangeText={setPickDay}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  placeholder="07"
+                />
+              </View>
+              <View style={styles.dateFieldCol}>
+                <Text style={styles.dateFieldLabel}>Month (MM)</Text>
+                <TextInput
+                  style={styles.dateFieldInput}
+                  value={pickMonth}
+                  onChangeText={setPickMonth}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  placeholder="12"
+                />
+              </View>
+              <View style={[styles.dateFieldCol, { flex: 1.4 }]}>
+                <Text style={styles.dateFieldLabel}>Year (YYYY)</Text>
+                <TextInput
+                  style={styles.dateFieldInput}
+                  value={pickYear}
+                  onChangeText={setPickYear}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  placeholder="2026"
+                />
+              </View>
+            </View>
+            <View style={styles.dateActionRow}>
+              <TouchableOpacity
+                style={styles.dateSecondaryBtn}
+                onPress={() => handleApplyPickedDate(false)}
+              >
+                <Text style={styles.dateSecondaryText}>Show Report</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.datePrimaryBtn}
+                onPress={() => handleApplyPickedDate(true)}
+              >
+                <Text style={styles.datePrimaryText}>Show Report & Bills</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -766,6 +997,174 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     color: theme.colors.text.secondary,
+  },
+  heroLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  backTodayChip: {
+    backgroundColor: theme.colors.surface.input,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: theme.colors.brand.primary,
+  },
+  backTodayText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: theme.colors.brand.primaryDark,
+  },
+  dayCardsSection: {
+    marginBottom: 16,
+  },
+  dayCardsHint: {
+    fontSize: 12,
+    color: theme.colors.text.muted,
+  },
+  pickDateBtn: {
+    backgroundColor: theme.colors.surface.input,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+    borderRadius: theme.radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pickDateBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.brand.primaryDark,
+  },
+  dateOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  dateSheet: {
+    backgroundColor: theme.colors.surface.card,
+    borderRadius: theme.radii.card,
+    padding: 18,
+  },
+  dateHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  dateTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  dateClose: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: theme.colors.brand.primaryDark,
+  },
+  dateInputRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  dateFieldCol: {
+    flex: 1,
+  },
+  dateFieldLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: theme.colors.text.secondary,
+    marginBottom: 4,
+  },
+  dateFieldInput: {
+    backgroundColor: theme.colors.surface.input,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+    borderRadius: theme.radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    fontSize: 16,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+    textAlign: 'center',
+  },
+  dateActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  dateSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+    alignItems: 'center',
+  },
+  dateSecondaryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  datePrimaryBtn: {
+    flex: 1.3,
+    paddingVertical: 12,
+    borderRadius: theme.radii.md,
+    backgroundColor: theme.colors.brand.primary,
+    alignItems: 'center',
+  },
+  datePrimaryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  dayCardsScroll: {
+    gap: 10,
+    paddingRight: 8,
+  },
+  dayCard: {
+    width: 110,
+    padding: 12,
+    borderRadius: theme.radii.card,
+    backgroundColor: theme.colors.surface.card,
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+  },
+  dayCardActive: {
+    backgroundColor: theme.colors.brand.primary,
+    borderColor: theme.colors.brand.primaryDark,
+  },
+  dayCardDate: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  dayCardDateActive: {
+    color: '#FFFFFF',
+  },
+  dayCardSub: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 1,
+  },
+  dayCardSubActive: {
+    color: 'rgba(255,255,255,0.82)',
+  },
+  dayCardAmount: {
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: theme.colors.text.primary,
+    marginTop: 8,
+  },
+  dayCardAmountActive: {
+    color: '#FFFFFF',
+  },
+  dayCardBills: {
+    fontSize: 11,
+    color: theme.colors.text.secondary,
+    marginTop: 2,
   },
   heroAmount: {
     fontSize: 32,

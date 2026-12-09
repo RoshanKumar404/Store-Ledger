@@ -18,6 +18,7 @@ import { getDatabase } from '../db';
 import { getUserDirectoryName } from '../db/v31-queries';
 import { useSessionStore } from '../store/session.store';
 import { runSyncCycle } from '../services/sync.service';
+import { ReceiptModal } from '../components/pos/ReceiptModal';
 import { Ionicons } from '@expo/vector-icons';
 
 interface OwnerReviewInboxScreenProps {
@@ -26,6 +27,7 @@ interface OwnerReviewInboxScreenProps {
 
 interface PendingSaleRow {
   id: string;
+  bill_no?: string | null;
   created_by: string;
   staff_label?: string | null;
   total_paise: number;
@@ -58,6 +60,7 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
   const [voidSaleId, setVoidSaleId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [previewSaleId, setPreviewSaleId] = useState<string | null>(null);
 
   const loadPendingItems = useCallback(async () => {
     setLoading(true);
@@ -200,15 +203,21 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
 
     return (
       <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={styles.cardId}>Sale #{item.id.slice(0, 8).toUpperCase()}</Text>
+        <TouchableOpacity
+          style={styles.cardHeader}
+          onPress={() => setPreviewSaleId(item.id)}
+          activeOpacity={0.7}
+        >
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.cardId}>
+              {item.bill_no || `Sale #${item.id.slice(0, 8).toUpperCase()}`}
+            </Text>
             <Text style={styles.cardMeta}>
-              {item.staff_label || 'Staff'} · {dateStr} · {item.payment}
+              {item.staff_label || 'Staff'} · {dateStr} · {item.payment} · Tap for items ›
             </Text>
           </View>
           <Text style={styles.cardAmount}>₹{totalRupees}</Text>
-        </View>
+        </TouchableOpacity>
 
         {/* Policy Flag Warnings (§BE-28) */}
         {item.flags ? (
@@ -391,6 +400,12 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
           </View>
         </View>
       </Modal>
+
+      <ReceiptModal
+        visible={!!previewSaleId}
+        saleId={previewSaleId}
+        onClose={() => setPreviewSaleId(null)}
+      />
     </SafeAreaView>
   );
 }

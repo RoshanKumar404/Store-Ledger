@@ -17,7 +17,7 @@ import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { PosService } from '../services/pos.service';
 import { CustomerService } from '../services/customer.service';
-import { runSyncCycle } from '../services/sync.service';
+import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
 import { useCart, CartItem } from '../hooks/useCart';
 import { useSessionStore } from '../store/session.store';
 import { useCan } from '../hooks/useCan';
@@ -99,13 +99,13 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   const [weightModalItem, setWeightModalItem] = useState<CartItem | null>(null);
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
   const [completedReceipt, setCompletedReceipt] = useState<CheckoutResult | null>(null);
-  const [lastSavedBillNumber, setLastSavedBillNumber] = useState<number | null>(null);
+  const [lastSavedBillNumber, setLastSavedBillNumber] = useState<string | null>(null);
 
   // Horizontal Scroll vs Grid layout toggle
   const [isHorizontalScroll, setIsHorizontalScroll] = useState(true);
 
-  // Numeric Bill Form state (Bill No., Date, Customer)
-  const [billNumber, setBillNumber] = useState<number>(1001);
+  // Bill Form state (Bill No., Date, Customer)
+  const [billNumber, setBillNumber] = useState<string>('D1-000001');
   const [billDate, setBillDate] = useState<string>(() => getTodayDateString());
   const [customers, setCustomers] = useState<CustomerWithBalance[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithBalance | null>(null);
@@ -132,13 +132,15 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
       const db = await getDatabase();
       const service = await getPosService();
       const custService = new CustomerService(db);
-      const [prods, recentSales, customerList] = await Promise.all([
+      const [prods, deviceCode, billSeqStr, customerList] = await Promise.all([
         service.getFrequentProducts(24),
-        db.sales.findRecent(1000),
+        db.syncState.getDeviceCode(),
+        db.syncState.get('bill_seq'),
         custService.getCustomers(),
       ]);
+      const nextSeq = (parseInt(billSeqStr ?? '0', 10) || 0) + 1;
       setFrequentProducts(prods);
-      setBillNumber(1001 + recentSales.length);
+      setBillNumber(`${deviceCode}-${String(nextSeq).padStart(6, '0')}`);
       setCustomers(customerList);
     } catch {
       // Handled silently
@@ -149,6 +151,9 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
 
   useEffect(() => {
     loadProducts();
+    return subscribeToSyncUpdates(() => {
+      loadProducts();
+    });
   }, [loadProducts]);
 
   // 150ms debounced product search
@@ -403,6 +408,21 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
 
   const keyExtractor = useCallback((item: ProductWithStock) => item.id, []);
 
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const syncStatus = useSessionStore((state) => state.syncStatus);
+  const pendingOpsCount = useSessionStore((state) => state.pendingOpsCount);
+
+  const handleManualSync = useCallback(async () => {
+    if (isSyncingNow) return;
+    setIsSyncingNow(true);
+    try {
+      await runSyncCycle();
+      await loadProducts();
+    } finally {
+      setIsSyncingNow(false);
+    }
+  }, [isSyncingNow, loadProducts]);
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Top Header Bar */}
@@ -420,11 +440,43 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
         ) : null}
 
         <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>Sell</Text>
-          <Text style={styles.headerSubtitle}>Tap items to add to bill</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>Sell</Text>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <TouchableOpacity
+            style={[
+              styles.myBillsBtn,
+              syncStatus === 'NEEDS_ATTENTION' && { borderColor: '#DC2626', backgroundColor: '#FEF2F2' },
+              pendingOpsCount > 0 && syncStatus !== 'NEEDS_ATTENTION' && { borderColor: '#D97706', backgroundColor: '#FFFBEB' },
+            ]}
+            onPress={handleManualSync}
+            accessibilityLabel="Sync and retry pending sales"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={isSyncingNow ? 'sync' : syncStatus === 'NEEDS_ATTENTION' ? 'alert-circle-outline' : 'cloud-done-outline'}
+              size={14}
+              color={syncStatus === 'NEEDS_ATTENTION' ? '#DC2626' : pendingOpsCount > 0 ? '#D97706' : theme.colors.text.secondary}
+              style={{ marginRight: 4 }}
+            />
+            <Text
+              style={[
+                styles.myBillsBtnText,
+                syncStatus === 'NEEDS_ATTENTION' && { color: '#DC2626' },
+                pendingOpsCount > 0 && syncStatus !== 'NEEDS_ATTENTION' && { color: '#D97706' },
+              ]}
+            >
+              {isSyncingNow
+                ? 'Syncing'
+                : syncStatus === 'NEEDS_ATTENTION'
+                  ? 'Retry'
+                  : pendingOpsCount > 0
+                    ? `Sync (${pendingOpsCount})`
+                    : 'Sync'}
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={styles.myBillsBtn}
             onPress={() => setShowMyBills(true)}
@@ -477,7 +529,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
             <View style={styles.receiptDot} />
             <View>
               <Text style={styles.receiptSuccessTitle}>
-                Bill #{lastSavedBillNumber ?? completedReceipt.saleId.slice(0, 8)} saved
+                Bill {lastSavedBillNumber ?? completedReceipt.saleId.slice(0, 8)} saved
               </Text>
               <Text style={styles.receiptSuccessSubtitle}>
                 Total ₹{(completedReceipt.totalPaise / 100).toFixed(2)} · Outbox queued
@@ -599,7 +651,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                 <View style={styles.billMetaRow}>
                   <View style={styles.billNoBadge}>
                     <Text style={styles.billMetaLabel}>BILL NO.</Text>
-                    <Text style={styles.billNoValue}>#{billNumber}</Text>
+                    <Text style={styles.billNoValue}>{billNumber}</Text>
                   </View>
 
                   <View style={styles.billDateBox}>
@@ -743,7 +795,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
               {/* Editable Line Items (Direct Total Pieces & Editable Selling Price) */}
               {cartItems.length === 0 ? (
                 <Text style={styles.emptyBillHint}>
-                  Tap any product tile above to add items to Bill #{billNumber}
+                  Tap any product tile above to add items to Bill {billNumber}
                 </Text>
               ) : (
                 cartItems.map((item) => (
@@ -775,7 +827,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
             </Text>
             <View style={styles.billFormTogglePill}>
               <Text style={styles.expandLink}>
-                {isCartExpanded ? `Hide Bill #${billNumber}` : `Bill Form #${billNumber}`}
+                {isCartExpanded ? `Hide Bill ${billNumber}` : `Bill Form ${billNumber}`}
               </Text>
             </View>
           </TouchableOpacity>

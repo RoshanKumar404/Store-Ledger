@@ -22,9 +22,15 @@ const MONTH_NAMES = [
 
 interface SalesMonthlyGraphProps {
   onRefreshTrigger?: number;
+  onSelectDay?: (timestampMs: number, dp: MonthDayPoint) => void;
+  onOpenDayBills?: (timestampMs: number, dp: MonthDayPoint) => void;
 }
 
-export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) {
+export function SalesMonthlyGraph({
+  onRefreshTrigger,
+  onSelectDay,
+  onOpenDayBills,
+}: SalesMonthlyGraphProps) {
   const currentRealDate = useMemo(() => new Date(), []);
   const currentYear = currentRealDate.getFullYear();
   const currentMonth = currentRealDate.getMonth() + 1; // 1-indexed
@@ -204,17 +210,26 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
 
           {/* Active Day Inspection Banner */}
           {selectedDay ? (
-            <View style={styles.inspectionBanner}>
+            <TouchableOpacity
+              style={styles.inspectionBanner}
+              activeOpacity={onOpenDayBills ? 0.75 : 1}
+              onPress={() => {
+                if (!onOpenDayBills) return;
+                const dayMs = Date.UTC(selectedYear, selectedMonth - 1, selectedDay.day, 6, 30, 0);
+                onOpenDayBills(dayMs, selectedDay);
+              }}
+            >
               <View>
                 <Text style={styles.inspectionDayText}>{selectedDay.dateStr} (Day {selectedDay.day})</Text>
                 <Text style={styles.inspectionBillsText}>
                   {selectedDay.billsCount} {selectedDay.billsCount === 1 ? 'sale completed' : 'sales completed'}
+                  {onOpenDayBills ? ' · Tap for bills ›' : ''}
                 </Text>
               </View>
               <Text style={styles.inspectionAmountText}>
                 ₹{selectedDay.totalRupees.toFixed(2)}
               </Text>
-            </View>
+            </TouchableOpacity>
           ) : null}
 
           {/* Sine-Wave Curve Chart Container */}
@@ -325,7 +340,13 @@ export function SalesMonthlyGraph({ onRefreshTrigger }: SalesMonthlyGraphProps) 
                         return (
                           <TouchableOpacity
                             key={`pt-${dp.day}`}
-                            onPress={() => setSelectedDay(dp)}
+                            onPress={() => {
+                              setSelectedDay(dp);
+                              if (onSelectDay) {
+                                const dayMs = Date.UTC(selectedYear, selectedMonth - 1, dp.day, 6, 30, 0);
+                                onSelectDay(dayMs, dp);
+                              }
+                            }}
                             activeOpacity={0.75}
                             style={{
                               position: 'absolute',

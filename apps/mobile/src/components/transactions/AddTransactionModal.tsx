@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
+import { requestSync } from '../../services/sync.service';
 import { useCan } from '../../hooks/useCan';
 import type {
   ExpenseCategory,
@@ -148,6 +149,7 @@ export function AddTransactionModal({
 
       resetExpenseForm();
       await loadHistory();
+      requestSync('expense_save').catch(() => {});
       if (onTransactionSaved) onTransactionSaved();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to save expense');
@@ -202,6 +204,7 @@ export function AddTransactionModal({
 
       resetStockForm();
       await loadHistory();
+      requestSync('stock_purchase_save').catch(() => {});
       if (onTransactionSaved) onTransactionSaved();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to save stock payment');

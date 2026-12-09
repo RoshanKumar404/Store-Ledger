@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getDatabase, AppDatabase } from '../db';
 import { ProductService, CreateProductInput, UpdateProductFields } from '../services/product.service';
+import { subscribeToSyncUpdates } from '../services/sync.service';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 export interface UseProductsResult {
@@ -38,10 +39,8 @@ export function useProducts(): UseProductsResult {
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const initService = useCallback(async (): Promise<ProductService> => {
-    if (!serviceRef.current) {
-      const db: AppDatabase = await getDatabase();
-      serviceRef.current = new ProductService(db);
-    }
+    const db: AppDatabase = await getDatabase();
+    serviceRef.current = new ProductService(db);
     return serviceRef.current;
   }, []);
 
@@ -81,6 +80,12 @@ export function useProducts(): UseProductsResult {
   const refresh = useCallback(async () => {
     await loadData(searchQuery, lowStockOnly);
   }, [loadData, searchQuery, lowStockOnly]);
+
+  useEffect(() => {
+    return subscribeToSyncUpdates(() => {
+      refresh();
+    });
+  }, [refresh]);
 
   const createProduct = useCallback(
     async (input: CreateProductInput): Promise<string> => {

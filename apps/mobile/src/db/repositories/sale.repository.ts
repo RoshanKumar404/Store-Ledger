@@ -493,8 +493,9 @@ export class SaleRepository implements ISaleRepository {
   /**
    * Owner view of pending unverified sales submitted by staff (§FE-32)
    */
-  async getPendingReviews(_ownerId: string, limit: number = 50): Promise<Array<{
+  async getPendingReviews(ownerId: string, limit: number = 50): Promise<Array<{
     id: string;
+    bill_no: string | null;
     created_by: string;
     total_paise: number;
     payment: string;
@@ -503,15 +504,15 @@ export class SaleRepository implements ISaleRepository {
   }>> {
     return await this.driver.getAllAsync(
       `
-      SELECT s.id, s.created_by, s.total_paise, s.payment, s.sold_at,
+      SELECT s.id, s.bill_no, s.created_by, s.total_paise, s.payment, s.sold_at,
              (SELECT GROUP_CONCAT(flag, ', ') FROM sale_flag WHERE sale_id = s.id) as flags
       FROM sale s
       LEFT JOIN sale_review r ON r.sale_id = s.id
-      WHERE (r.decision IS NULL OR r.decision = 'UNVERIFIED')
+      WHERE s.created_by != ? AND (r.decision IS NULL OR r.decision = 'UNVERIFIED')
       ORDER BY s.sold_at DESC
       LIMIT ?;
       `,
-      [limit],
+      [ownerId, limit],
     );
   }
 
@@ -521,7 +522,6 @@ export class SaleRepository implements ISaleRepository {
   async verifySales(saleIds: string[], reviewerId: string): Promise<void> {
     if (saleIds.length === 0) return;
     const now = Date.now();
-    const opId = generateUuid();
 
     await this.driver.withExclusiveTransaction(async (tx) => {
       for (const id of saleIds) {
@@ -535,19 +535,22 @@ export class SaleRepository implements ISaleRepository {
              note = NULL;`,
           [id, reviewerId, now],
         );
+
+        const opId = generateUuid();
+        const payload = {
+          id: generateUuid(),
+          sale_id: id,
+          decision: 'VERIFIED',
+          note: null,
+          reviewed_at: now,
+        };
+
+        await tx.runAsync(
+          `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
+           VALUES (?, 'SALE_REVIEW', ?, 'PENDING', 0, 0);`,
+          [opId, JSON.stringify(payload)],
+        );
       }
-
-      const payload = {
-        sale_ids: saleIds,
-        decision: 'VERIFIED',
-        reviewed_at: now,
-      };
-
-      await tx.runAsync(
-        `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
-         VALUES (?, 'SALE_REVIEW', ?, 'PENDING', 0, 0);`,
-        [opId, JSON.stringify(payload)],
-      );
     });
   }
 
@@ -571,7 +574,8 @@ export class SaleRepository implements ISaleRepository {
       );
 
       const payload = {
-        sale_ids: [saleId],
+        id: generateUuid(),
+        sale_id: saleId,
         decision: 'VOIDED',
         note: reason,
         reviewed_at: now,

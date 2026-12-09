@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { useProducts } from '../hooks/useProducts';
+import { useCan } from '../hooks/useCan';
 import { ProductCard } from '../components/products/ProductCard';
 import { ProductFormModal } from '../components/products/ProductFormModal';
 import { StockSheetModal } from '../components/products/StockSheetModal';
@@ -41,6 +42,9 @@ export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogSc
     deleteProduct,
     seedSampleProducts,
   } = useProducts();
+
+  const canCreateProduct = useCan('PRODUCT_CREATE');
+  const canEditProduct = useCan('PRODUCT_PATCH');
 
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<ProductWithStock | null>(null);
@@ -101,11 +105,11 @@ export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogSc
     ({ item }: { item: ProductWithStock }) => (
       <ProductCard
         product={item}
-        onEdit={handleOpenEdit}
+        onEdit={canEditProduct ? handleOpenEdit : undefined}
         onManageStock={handleOpenStockModal}
       />
     ),
-    [handleOpenEdit, handleOpenStockModal],
+    [canEditProduct, handleOpenEdit, handleOpenStockModal],
   );
 
   const keyExtractor = useCallback((item: ProductWithStock) => item.id, []);
@@ -267,15 +271,17 @@ export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogSc
         />
       )}
 
-      {/* Floating Action Button (FAB) - Always visible on Android */}
-      <TouchableOpacity
-        style={styles.fabButton}
-        onPress={handleOpenCreate}
-        activeOpacity={0.88}
-      >
-        <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 4 }} />
-        <Text style={styles.fabText}>Add Product</Text>
-      </TouchableOpacity>
+      {/* Floating Action Button (FAB) - Owner only */}
+      {canCreateProduct ? (
+        <TouchableOpacity
+          style={styles.fabButton}
+          onPress={handleOpenCreate}
+          activeOpacity={0.88}
+        >
+          <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 4 }} />
+          <Text style={styles.fabText}>Add Product</Text>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Add / Edit Form Modal */}
       <ProductFormModal

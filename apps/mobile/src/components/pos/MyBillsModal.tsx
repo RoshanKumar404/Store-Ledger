@@ -1,11 +1,11 @@
-import { memo, useState, useEffect, useCallback } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   Modal,
   TouchableOpacity,
-  FlatList,
+  SectionList,
   ActivityIndicator,
   SafeAreaView,
   TextInput,
@@ -13,7 +13,7 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
-import { formatMoney, formatDateTimeIst } from '@kirana/shared';
+import { formatMoney, formatDateTimeIst, getIstDayStart } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { useSessionStore } from '../../store/session.store';
@@ -24,6 +24,7 @@ import type { BillsListRow } from '../../db/repositories/interfaces/sale.interfa
 interface MyBillsModalProps {
   visible: boolean;
   onClose: () => void;
+  dayFilter?: { startMs: number; endMs: number; label: string } | null;
 }
 
 const PAGE_SIZE = 30;
@@ -96,7 +97,7 @@ const BillRowCard = memo(function BillRowCard({
  * Bills List Modal (§FE-43, v3.1 §5)
  * Keyset-paged on (sold_at, id), escaped LIKE search, role-aware filters, zero aggregates.
  */
-export function MyBillsModal({ visible, onClose }: MyBillsModalProps) {
+export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps) {
   const user = useSessionStore((state) => state.user);
   const canVerifySales = useCan('verify_sales');
 
@@ -124,6 +125,8 @@ export function MyBillsModal({ visible, onClose }: MyBillsModalProps) {
           status: statusFilter,
           createdBy: canVerifySales ? undefined : user.id,
           includeFlagCount: canVerifySales,
+          dateFromMs: dayFilter?.startMs,
+          dateToMs: dayFilter?.endMs,
           cursor,
           limit: PAGE_SIZE,
         });
@@ -137,7 +140,7 @@ export function MyBillsModal({ visible, onClose }: MyBillsModalProps) {
         setLoadingMore(false);
       }
     },
-    [user?.id, canVerifySales, search, paymentFilter, statusFilter],
+    [user?.id, canVerifySales, search, paymentFilter, statusFilter, dayFilter?.startMs, dayFilter?.endMs],
   );
 
   useEffect(() => {
@@ -158,12 +161,50 @@ export function MyBillsModal({ visible, onClose }: MyBillsModalProps) {
     setSelectedSaleId(id);
   }, []);
 
+  const sections = useMemo(() => {
+    const todayStart = getIstDayStart(Date.now());
+    const yesterdayStart = todayStart - 86_400_000;
+    const grouped = new Map<number, { title: string; data: BillsListRow[]; totalPaise: number }>();
+
+    for (const bill of bills) {
+      const dayStart = getIstDayStart(bill.sold_at);
+      let group = grouped.get(dayStart);
+      if (!group) {
+        const formatted = new Date(dayStart + 19_800_000).toLocaleDateString('en-IN', {
+          timeZone: 'UTC',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        const title =
+          dayStart === todayStart
+            ? `Today · ${formatted}`
+            : dayStart === yesterdayStart
+              ? `Yesterday · ${formatted}`
+              : formatted;
+        group = { title, data: [], totalPaise: 0 };
+        grouped.set(dayStart, group);
+      }
+      group.data.push(bill);
+      group.totalPaise += bill.total_paise;
+    }
+
+    return Array.from(grouped.entries()).map(([dayStart, g]) => ({
+      key: String(dayStart),
+      title: g.title,
+      totalPaise: g.totalPaise,
+      data: g.data,
+    }));
+  }, [bills]);
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>{canVerifySales ? 'Bills History' : 'My Bills'}</Text>
+            <Text style={styles.title}>
+              {dayFilter ? `Bills · ${dayFilter.label}` : canVerifySales ? 'Bills History' : 'My Bills'}
+            </Text>
             <Text style={styles.subtitle}>Tap any bill to view, share PDF, or print</Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -222,10 +263,19 @@ export function MyBillsModal({ visible, onClose }: MyBillsModalProps) {
             <Text style={styles.emptyText}>No matching bills found.</Text>
           </View>
         ) : (
-          <FlatList
-            data={bills}
+          <SectionList
+            sections={sections}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => <BillRowCard item={item} onPress={handleOpenBill} />}
+            renderSectionHeader={({ section }) => (
+              <View style={styles.dateSectionHeader}>
+                <Text style={styles.dateSectionTitle}>{section.title}</Text>
+                <Text style={styles.dateSectionMeta}>
+                  {section.data.length} {section.data.length === 1 ? 'bill' : 'bills'} · {formatMoney(section.totalPaise)}
+                </Text>
+              </View>
+            )}
+            stickySectionHeadersEnabled={false}
             contentContainerStyle={styles.listContent}
             onEndReached={handleLoadMore}
             onEndReachedThreshold={0.4}
@@ -335,6 +385,24 @@ const styles = StyleSheet.create({
   listContent: {
     padding: 14,
     gap: 10,
+  },
+  dateSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    marginTop: 4,
+  },
+  dateSectionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  dateSectionMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text.secondary,
   },
   billCard: {
     backgroundColor: '#FFFFFF',

@@ -3,6 +3,7 @@ import type { PushOp } from '@kirana/shared';
 import { getDatabase } from '../db';
 import { useSessionStore } from '../store/session.store';
 import { authenticatedFetch } from '../api/auth.api';
+import { normalizeExpenseCategoryForSync } from '../db/repositories/expense.repository';
 
 let activeEngine: SyncEngine | null = null;
 const syncListeners = new Set<() => void>();
@@ -65,13 +66,31 @@ async function getOrCreateEngine(): Promise<SyncEngine> {
     storage: {
       getPendingOps: async (limit) => {
         const rows = await db.outbox.getPendingOps(limit);
-        return rows.map((row) => ({
-          opId: row.op_id,
-          type: row.type as PushOp['type'],
-          payload: row.payload,
-          attempts: row.attempts,
-          nextRetryAt: row.next_retry_at,
-        }));
+        return rows.map((row) => {
+          let payload = row.payload as any;
+          if (row.type === 'EXPENSE_CREATE' && payload && typeof payload === 'object') {
+            payload = {
+              ...payload,
+              category: normalizeExpenseCategoryForSync(String(payload.category ?? 'OTHER')),
+            };
+          }
+          if (row.type === 'SALE_REVIEW' && Array.isArray(payload?.sale_ids) && payload.sale_ids.length > 0) {
+            payload = {
+              id: row.op_id,
+              sale_id: payload.sale_ids[0],
+              decision: payload.decision ?? 'VERIFIED',
+              note: payload.note ?? null,
+              reviewed_at: payload.reviewed_at ?? Date.now(),
+            };
+          }
+          return {
+            opId: row.op_id,
+            type: row.type as PushOp['type'],
+            payload,
+            attempts: row.attempts,
+            nextRetryAt: row.next_retry_at,
+          };
+        });
       },
       markApplied: (opId) => db.outbox.markApplied(opId),
       markRejected: (opId, error) => db.outbox.markRejected(opId, error),

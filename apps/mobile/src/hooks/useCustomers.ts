@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getDatabase, AppDatabase } from '../db';
 import { CustomerService, CreateCustomerInput, UpdateCustomerFields } from '../services/customer.service';
+import { subscribeToSyncUpdates } from '../services/sync.service';
 import type { CustomerWithBalance } from '../db/repositories/interfaces/customer.interface';
 
 export interface UseCustomersResult {
@@ -35,10 +36,8 @@ export function useCustomers(): UseCustomersResult {
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const initService = useCallback(async (): Promise<CustomerService> => {
-    if (!serviceRef.current) {
-      const db: AppDatabase = await getDatabase();
-      serviceRef.current = new CustomerService(db);
-    }
+    const db: AppDatabase = await getDatabase();
+    serviceRef.current = new CustomerService(db);
     return serviceRef.current;
   }, []);
 
@@ -78,6 +77,12 @@ export function useCustomers(): UseCustomersResult {
   const refresh = useCallback(async () => {
     await loadData(searchQuery);
   }, [loadData, searchQuery]);
+
+  useEffect(() => {
+    return subscribeToSyncUpdates(() => {
+      refresh();
+    });
+  }, [refresh]);
 
   const createCustomer = useCallback(
     async (input: CreateCustomerInput): Promise<string> => {

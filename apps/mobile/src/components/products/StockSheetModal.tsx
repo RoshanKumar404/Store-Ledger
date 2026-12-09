@@ -49,6 +49,7 @@ export function StockSheetModal({
   const [requestReason, setRequestReason] = useState<StockRequestReason>('PURCHASE');
   const [requestNote, setRequestNote] = useState('');
   const [countedQty, setCountedQty] = useState('');
+  const [purchasePriceRupees, setPurchasePriceRupees] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -68,6 +69,7 @@ export function StockSheetModal({
       setRequestReason('PURCHASE');
       setRequestNote('');
       setCountedQty('');
+      setPurchasePriceRupees('');
       setErrorMessage(null);
     }
   }, [visible, product]);
@@ -179,6 +181,19 @@ export function StockSheetModal({
         reason: stockInReason,
         createdBy: user?.id || 'owner',
       });
+
+      const parsedPrice = parseFloat(purchasePriceRupees.trim());
+      if (!isNaN(parsedPrice) && parsedPrice > 0) {
+        const purchasePaise = Math.round(parsedPrice * 100);
+        const qtyDisplay = `${Number((stockInMilli / 1000).toFixed(selectedUnit === 'pc' ? 0 : 2))} ${selectedUnit}`;
+        await db.stockPurchases.create({
+          name: product.name,
+          quantity: qtyDisplay,
+          amount_paise: purchasePaise,
+          note: `Stock-In (${stockInReason})`,
+        });
+      }
+
       runSyncCycle().catch(() => {});
 
       onSuccess(result.newStockMilli);
@@ -452,6 +467,19 @@ export function StockSheetModal({
                     <Text style={styles.clearChipText}>Clear</Text>
                   </TouchableOpacity>
                 </View>
+
+                {!isEmployee ? (
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={styles.subLabel}>Purchasing Price (₹, optional):</Text>
+                    <TextInput
+                      style={styles.mainInput}
+                      value={purchasePriceRupees}
+                      onChangeText={setPurchasePriceRupees}
+                      keyboardType="decimal-pad"
+                      placeholder="e.g. 500 (adds to Daily Purchase)"
+                    />
+                  </View>
+                ) : null}
 
                 {/* Reason Selection */}
                 {isEmployee ? (

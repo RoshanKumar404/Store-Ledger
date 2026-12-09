@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kirana Ledger — Offline-First POS, Udhaar &amp; Stock Sync</title>
+    <meta
+      name="description"
+      content="Kirana Ledger is an offline-first Android POS, Udhaar khata, and multi-device inventory sync app built for Indian retail stores."
+    />
+    <meta property="og:title" content="Kirana Ledger — Offline-First Store POS &amp; Udhaar" />
+    <meta
+      property="og:description"
+      content="Bill customers offline, track Udhaar, manage Owner, Salesman &amp; Storeman roles, and sync across devices."
+    />
+    <link rel="icon" type="image/png" href="./assets/icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Work+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#" class="brand" aria-label="Kirana Ledger Home">
+          <img src="./assets/icon.png" alt="Kirana Ledger app icon" class="brand-icon" width="36" height="36" />
+          <span>Kirana Ledger</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features">Features</a>
+          <a href="#roles">Roles</a>
+          <a href="#download">Install Guide</a>
+        </nav>
+
+        <a
+          href="./downloads/kirana-ledger.apk"
+          download="kirana-ledger.apk"
+          class="btn btn-primary btn-sm"
+          data-apk-download
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Download APK</span>
+        </a>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <span class="eyebrow">Offline-First Android App · Multi-Device Sync</span>
+            <h1 class="hero-title">Your shop ledger, billing &amp; stock — working even without internet.</h1>
+            <p class="hero-subtitle">
+              Built for Indian kirana and retail counters. Ring up Cash, UPI, and Udhaar bills in seconds, control
+              Salesman and Storeman permissions, and keep every device synced automatically.
+            </p>
+
+            <div class="hero-actions">
+              <a
+                href="./downloads/kirana-ledger.apk"
+                download="kirana-ledger.apk"
+                class="btn btn-primary"
+                data-apk-download
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Download Android APK</span>
+              </a>
+              <a
+                href="https://github.com/RoshanKumar404/Store-Ledger/releases"
+                class="btn btn-secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>View All Releases</span>
+              </a>
+            </div>
+
+            <div class="meta-strip">
+              <span class="meta-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+                  <line x1="12" y1="18" x2="12.01" y2="18" />
+                </svg>
+                Android 8.0+
+              </span>
+              <span class="meta-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                  <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                </svg>
+                Local SQLite + Outbox
+              </span>
+              <span class="meta-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+                Owner, Salesman &amp; Storeman
+              </span>
+            </div>
+          </div>
+
+          <!-- Interactive App Preview -->
+          <div class="phone-stage">
+            <div class="screen-tabs" role="tablist" aria-label="App screen previews">
+              <button type="button" class="screen-tab" role="tab" aria-selected="true" data-screen="sell">
+                Sell POS
+              </button>
+              <button type="button" class="screen-tab" role="tab" aria-selected="false" data-screen="report">
+                Report
+              </button>
+              <button type="button" class="screen-tab" role="tab" aria-selected="false" data-screen="stock">
+                Stock
+              </button>
+            </div>
+
+            <div class="phone-frame" aria-label="Interactive Kirana Ledger app preview">
+              <div class="phone-screen">
+                <!-- Panel 1: Sell POS -->
+                <div class="phone-panel is-active" role="tabpanel" data-panel="sell">
+                  <div class="app-topbar">
+                    <span class="app-title">Sell</span>
+                    <span class="app-pill synced">Synced</span>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-card-row">
+                      <div>
+                        <strong>Duplex 12&quot;</strong>
+                        <div class="app-muted">693 pc in stock</div>
+                      </div>
+                      <strong>₹21.00</strong>
+                    </div>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-card-row">
+                      <div>
+                        <strong>Angoor (1 kg)</strong>
+                        <div class="app-muted">4.0 kg · Low stock</div>
+                      </div>
+                      <strong>₹200.00</strong>
+                    </div>
+                  </div>
+                  <div class="app-card" style="margin-top: auto; border-color: rgba(194, 65, 12, 0.25);">
+                    <div class="app-card-row" style="margin-bottom: 8px;">
+                      <span><strong>2 items · ₹242.00</strong></span>
+                      <span class="app-badge-bill">D1-000011</span>
+                    </div>
+                    <div class="app-card-row">
+                      <span class="app-pill">Cash</span>
+                      <span class="app-pill">UPI</span>
+                      <span class="app-pill">Udhaar</span>
+                    </div>
+                  </div>
+                  <div class="app-dock">
+                    <span>Add</span>
+                    <span class="app-dock-active">Sales</span>
+                    <span>Stock</span>
+                    <span>Report</span>
+                  </div>
+                </div>
+
+                <!-- Panel 2: Owner Report -->
+                <div class="phone-panel" role="tabpanel" data-panel="report">
+                  <div class="app-topbar">
+                    <span class="app-title">John's Store</span>
+                    <span class="app-pill synced">Synced</span>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-muted">Today's total sales</div>
+                    <div class="app-card-row">
+                      <span class="app-kpi">₹11,442.00</span>
+                      <span class="app-pill">7 bills ›</span>
+                    </div>
+                  </div>
+                  <div class="app-mini-grid">
+                    <div class="app-card">
+                      <div class="app-muted">Cash sales</div>
+                      <strong>₹7,210.00</strong>
+                    </div>
+                    <div class="app-card">
+                      <div class="app-muted">UPI / Soundbox</div>
+                      <strong>₹4,232.00</strong>
+                    </div>
+                    <div class="app-card">
+                      <div class="app-muted">Udhaar given</div>
+                      <strong>₹650.00</strong>
+                    </div>
+                    <div class="app-card">
+                      <div class="app-muted">Bought Today</div>
+                      <strong>₹1,800.00</strong>
+                    </div>
+                  </div>
+                  <div class="app-dock">
+                    <span>Add</span>
+                    <span>Sales</span>
+                    <span>Stock</span>
+                    <span class="app-dock-active">Report</span>
+                  </div>
+                </div>
+
+                <!-- Panel 3: Stock -->
+                <div class="phone-panel" role="tabpanel" data-panel="stock">
+                  <div class="app-topbar">
+                    <span class="app-title">Products &amp; Stock</span>
+                    <span class="app-pill">All (7)</span>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-card-row">
+                      <div>
+                        <strong>225 Ml (BOX)</strong>
+                        <div class="app-muted">16 box available</div>
+                      </div>
+                      <span class="app-pill">+ Stock</span>
+                    </div>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-card-row">
+                      <div>
+                        <strong>Tiramisu (PC)</strong>
+                        <div class="app-muted">49 pc available</div>
+                      </div>
+                      <span class="app-pill">+ Stock</span>
+                    </div>
+                  </div>
+                  <div class="app-card">
+                    <div class="app-card-row">
+                      <div>
+                        <strong>Angoor (KG)</strong>
+                        <div class="app-muted" style="color: #B45309; font-weight: 600;">4.0 kg · Low</div>
+                      </div>
+                      <span class="app-pill">+ Stock</span>
+                    </div>
+                  </div>
+                  <div class="app-dock">
+                    <span>Add</span>
+                    <span>Sales</span>
+                    <span class="app-dock-active">Stock</span>
+                    <span>Report</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Core Capabilities</p>
+            <h2 class="section-title">Everything needed at the counter and godown.</h2>
+            <p class="section-desc">
+              Designed around fast daily billing, zero lost records when Wi-Fi drops, and clean owner oversight.
+            </p>
+          </div>
+
+          <div class="grid-3">
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
+              </div>
+              <h3 class="card-title">Fast Billing &amp; PDF Receipts</h3>
+              <p class="card-text">
+                Generate collision-free device bill numbers (<code>D1-000001</code>, <code>D2-000001</code>), accept
+                Cash, UPI, or Udhaar, and share or print receipts anytime from date-grouped My Bills.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 4 23 10 17 10" />
+                  <polyline points="1 20 1 14 7 14" />
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+              </div>
+              <h3 class="card-title">Offline Outbox &amp; Auto-Sync</h3>
+              <p class="card-text">
+                Every sale and stock change saves instantly to local SQLite and queues in a verified outbox. When online,
+                cursor-based sync keeps Owner, Salesman, and Storeman aligned.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <line x1="2" y1="10" x2="22" y2="10" />
+                </svg>
+              </div>
+              <h3 class="card-title">Udhaar Khata Ledger</h3>
+              <p class="card-text">
+                Track customer credit balances, record partial or full collections, and view monthly Udhaar given vs.
+                collected separately for each month.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                  <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+              </div>
+              <h3 class="card-title">Precision Stock &amp; Purchases</h3>
+              <p class="card-text">
+                Manage pieces, kg/grams, litres/ml, boxes, or packs with low-stock alerts, purchasing price tracking into
+                Daily Purchases, and staff stock requests.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </div>
+              <h3 class="card-title">Role &amp; Office-Hours Control</h3>
+              <p class="card-text">
+                Invite staff with single-use codes and 6-digit PINs. Configure per-staff permissions, reset PINs,
+                deactivate or remove staff, and enforce IST shop shift hours.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="20" x2="18" y2="10" />
+                  <line x1="12" y1="20" x2="12" y2="4" />
+                  <line x1="6" y1="20" x2="6" y2="14" />
+                </svg>
+              </div>
+              <h3 class="card-title">Daily Reports &amp; Review Inbox</h3>
+              <p class="card-text">
+                Inspect 7-day collection cards or jump to any past date's bills and KPIs, review employee sales with
+                full item breakdowns, and export shop data.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Roles -->
+      <section id="roles" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Team Workflow</p>
+            <h2 class="section-title">One shop database, tailored to each role.</h2>
+            <p class="section-desc">
+              Every team member sees only the tools and financial details the Owner allows.
+            </p>
+          </div>
+
+          <div class="grid-3">
+            <article class="card">
+              <span class="role-badge">OWNER</span>
+              <h3 class="card-title">Full Control &amp; Verification</h3>
+              <ul class="role-list">
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Full sales, cash/UPI, Udhaar &amp; expense analytics</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Verify or void employee bills with item inspection</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Manage catalog, prices, staff PINs &amp; office hours</span>
+                </li>
+              </ul>
+            </article>
+
+            <article class="card">
+              <span class="role-badge">SALESMAN</span>
+              <h3 class="card-title">Counter Billing &amp; Collections</h3>
+              <ul class="role-list">
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Fast POS billing with unique device bill numbers</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>View own bills, print/share PDFs &amp; manual Sync button</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Permission-gated credit limits &amp; stock visibility</span>
+                </li>
+              </ul>
+            </article>
+
+            <article class="card">
+              <span class="role-badge">STOREMAN</span>
+              <h3 class="card-title">Godown &amp; Stock Updates</h3>
+              <ul class="role-list">
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Clean inventory-only view synced with Owner</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Submit stock-in or physical count requests for approval</span>
+                </li>
+                <li>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span>Selling prices &amp; financial totals stay hidden by default</span>
+                </li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download & Install Guide -->
+      <section id="download" class="section">
+        <div class="container">
+          <div class="download-box">
+            <div>
+              <p class="section-kicker">Get the Android App</p>
+              <h2 class="section-title" style="color: #FFFFFF;">Download Kirana Ledger APK</h2>
+              <p class="section-desc">
+                Install the signed release APK directly on your Owner, Salesman, and Storeman Android phones. No Play
+                Store account required.
+              </p>
+
+              <div class="hero-actions" style="margin-top: 24px; margin-bottom: 0;">
+                <a
+                  href="./downloads/kirana-ledger.apk"
+                  download="kirana-ledger.apk"
+                  class="btn btn-primary"
+                  data-apk-download
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Download Latest APK</span>
+                </a>
+                <a
+                  href="https://github.com/RoshanKumar404/Store-Ledger"
+                  class="btn btn-secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>Source on GitHub</span>
+                </a>
+              </div>
+              <p id="release-meta" class="release-meta">v1.0.0 · kirana-ledger.apk (24.0 MB)</p>
+            </div>
+
+            <div class="steps-card" aria-label="Android installation steps">
+              <div class="step-row">
+                <span class="step-num">1</span>
+                <div>
+                  <p class="step-title">Download the APK file</p>
+                  <p class="step-desc">Tap Download Latest APK above to save the installer to your Android phone.</p>
+                </div>
+              </div>
+              <div class="step-row">
+                <span class="step-num">2</span>
+                <div>
+                  <p class="step-title">Allow installation from your browser</p>
+                  <p class="step-desc">
+                    Open the downloaded APK and tap Settings → Allow from this source when Android prompts.
+                  </p>
+                </div>
+              </div>
+              <div class="step-row">
+                <span class="step-num">3</span>
+                <div>
+                  <p class="step-title">Sign in as Owner or Join as Staff</p>
+                  <p class="step-desc">
+                    Create your shop on the Owner phone, then generate 8-character invite codes for Salesman &amp; Storeman.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Kirana Ledger · Offline-First Store POS &amp; Ledger</span>
+        <div class="footer-links">
+          <a href="https://github.com/RoshanKumar404/Store-Ledger" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/RoshanKumar404/Store-Ledger/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
