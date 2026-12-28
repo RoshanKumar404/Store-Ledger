@@ -12,13 +12,16 @@ import {
   ScrollView,
   Platform,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { formatMoney, formatDateTimeIst, getIstDayStart } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { useSessionStore } from '../../store/session.store';
 import { useCan } from '../../hooks/useCan';
+import { runSyncCycle } from '../../services/sync.service';
 import { ReceiptModal } from './ReceiptModal';
+import { EditBillModal } from './EditBillModal';
 import type { BillsListRow } from '../../db/repositories/interfaces/sale.interface';
 
 interface MyBillsModalProps {
@@ -29,7 +32,15 @@ interface MyBillsModalProps {
 
 const PAGE_SIZE = 30;
 
-function StatusChip({ decision, flagCount }: { decision: string | null; flagCount: number }) {
+function StatusChip({
+  decision,
+  flagCount,
+  isOwnerSelfBill,
+}: {
+  decision: string | null;
+  flagCount: number;
+  isOwnerSelfBill?: boolean;
+}) {
   if (decision === 'VERIFIED') {
     return (
       <View style={[styles.chip, styles.chipVerified]}>
@@ -41,6 +52,13 @@ function StatusChip({ decision, flagCount }: { decision: string | null; flagCoun
     return (
       <View style={[styles.chip, styles.chipVoided]}>
         <Text style={[styles.chipText, styles.chipTextVoided]}>Cancelled</Text>
+      </View>
+    );
+  }
+  if (isOwnerSelfBill) {
+    return (
+      <View style={[styles.chip, styles.chipVerified]}>
+        <Text style={[styles.chipText, styles.chipTextVerified]}>Owner Bill</Text>
       </View>
     );
   }
@@ -62,10 +80,24 @@ function StatusChip({ decision, flagCount }: { decision: string | null; flagCoun
 
 const BillRowCard = memo(function BillRowCard({
   item,
+  isOwnerSelfBill,
+  canVerify,
+  canEdit,
+  busy,
   onPress,
+  onEdit,
+  onVerify,
+  onVoid,
 }: {
   item: BillsListRow;
+  isOwnerSelfBill?: boolean;
+  canVerify?: boolean;
+  canEdit?: boolean;
+  busy?: boolean;
   onPress: (id: string) => void;
+  onEdit: (id: string) => void;
+  onVerify: (id: string) => void;
+  onVoid: (id: string) => void;
 }) {
   return (
     <TouchableOpacity style={styles.billCard} onPress={() => onPress(item.id)} activeOpacity={0.75}>
@@ -77,16 +109,48 @@ const BillRowCard = memo(function BillRowCard({
         <Text style={styles.customerText} numberOfLines={1}>
           {item.customer_name || 'Walk-in Customer'}
           {item.customer_no ? ` · ${item.customer_no}` : ''}
+          {!isOwnerSelfBill && item.created_by_name ? ` · By ${item.created_by_name}` : ''}
         </Text>
         <Text style={styles.modeText}>{item.payment}</Text>
       </View>
       <View style={styles.billBottomRow}>
         <Text style={styles.dateText}>{formatDateTimeIst(item.sold_at)}</Text>
-        <StatusChip decision={item.decision} flagCount={item.flag_count} />
+        <StatusChip decision={item.decision} flagCount={item.flag_count} isOwnerSelfBill={isOwnerSelfBill} />
       </View>
       {item.decision === 'VOIDED' && item.review_note ? (
         <View style={styles.noteBox}>
           <Text style={styles.noteText}>Reason: {item.review_note}</Text>
+        </View>
+      ) : null}
+      {canVerify || canEdit ? (
+        <View style={styles.cardActionRow}>
+          {canEdit ? (
+            <TouchableOpacity
+              style={[styles.cardActionBtn, styles.editActionBtn]}
+              onPress={() => onEdit(item.id)}
+              disabled={busy}
+            >
+              <Text style={styles.editActionText}>Edit Bill</Text>
+            </TouchableOpacity>
+          ) : null}
+          {canVerify ? (
+            <>
+              <TouchableOpacity
+                style={[styles.cardActionBtn, styles.verifyActionBtn]}
+                onPress={() => onVerify(item.id)}
+                disabled={busy}
+              >
+                <Text style={styles.verifyActionText}>Verify</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.cardActionBtn, styles.voidActionBtn]}
+                onPress={() => onVoid(item.id)}
+                disabled={busy}
+              >
+                <Text style={styles.voidActionText}>Cancel</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
         </View>
       ) : null}
     </TouchableOpacity>
@@ -107,9 +171,14 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
   const [hasMore, setHasMore] = useState(false);
 
   const [search, setSearch] = useState('');
+  const [billTab, setBillTab] = useState<'OWNER' | 'SALESMAN'>('OWNER');
   const [paymentFilter, setPaymentFilter] = useState<'CASH' | 'UPI' | 'CREDIT' | undefined>();
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'CANCELLED' | 'UNVERIFIED' | undefined>();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [voidSaleId, setVoidSaleId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
 
   const fetchPage = useCallback(
     async (cursor: { soldAt: number; id: string } | null, append: boolean) => {
@@ -123,7 +192,8 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
           search,
           payment: paymentFilter,
           status: statusFilter,
-          createdBy: canVerifySales ? undefined : user.id,
+          createdBy: !canVerifySales || billTab === 'OWNER' ? user.id : undefined,
+          excludeCreatedBy: canVerifySales && billTab === 'SALESMAN' ? user.id : undefined,
           includeFlagCount: canVerifySales,
           dateFromMs: dayFilter?.startMs,
           dateToMs: dayFilter?.endMs,
@@ -140,7 +210,7 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
         setLoadingMore(false);
       }
     },
-    [user?.id, canVerifySales, search, paymentFilter, statusFilter, dayFilter?.startMs, dayFilter?.endMs],
+    [user?.id, canVerifySales, billTab, search, paymentFilter, statusFilter, dayFilter?.startMs, dayFilter?.endMs],
   );
 
   useEffect(() => {
@@ -160,6 +230,46 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
   const handleOpenBill = useCallback((id: string) => {
     setSelectedSaleId(id);
   }, []);
+
+  const handleVerifyBill = useCallback(
+    async (saleId: string) => {
+      if (!user?.id || actionBusy) return;
+      setActionBusy(true);
+      try {
+        const db = await getDatabase();
+        await db.sales.verifySales([saleId], user.id);
+        await fetchPage(null, false);
+        runSyncCycle().catch(() => {});
+      } catch (err: any) {
+        Alert.alert('Verify Failed', err?.message || 'Unable to verify bill.');
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [user?.id, actionBusy, fetchPage],
+  );
+
+  const handleConfirmVoid = useCallback(async () => {
+    if (!voidSaleId || !user?.id || actionBusy) return;
+    const note = voidReason.trim();
+    if (!note) {
+      Alert.alert('Required', 'Please enter a reason to cancel this bill.');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const db = await getDatabase();
+      await db.sales.voidSale(voidSaleId, user.id, note);
+      setVoidSaleId(null);
+      setVoidReason('');
+      await fetchPage(null, false);
+      runSyncCycle().catch(() => {});
+    } catch (err: any) {
+      Alert.alert('Cancel Failed', err?.message || 'Unable to cancel bill.');
+    } finally {
+      setActionBusy(false);
+    }
+  }, [voidSaleId, voidReason, user?.id, actionBusy, fetchPage]);
 
   const sections = useMemo(() => {
     const todayStart = getIstDayStart(Date.now());
@@ -211,6 +321,27 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
             <Text style={styles.closeBtnText}>Close</Text>
           </TouchableOpacity>
         </View>
+
+        {canVerifySales ? (
+          <View style={styles.billTabsRow}>
+            <TouchableOpacity
+              style={[styles.billTabBtn, billTab === 'OWNER' && styles.billTabBtnActive]}
+              onPress={() => setBillTab('OWNER')}
+            >
+              <Text style={[styles.billTabText, billTab === 'OWNER' && styles.billTabTextActive]}>
+                Owner Bills
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.billTabBtn, billTab === 'SALESMAN' && styles.billTabBtnActive]}
+              onPress={() => setBillTab('SALESMAN')}
+            >
+              <Text style={[styles.billTabText, billTab === 'SALESMAN' && styles.billTabTextActive]}>
+                Salesman Bills
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <View style={styles.filterSection}>
           <TextInput
@@ -266,7 +397,29 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
           <SectionList
             sections={sections}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => <BillRowCard item={item} onPress={handleOpenBill} />}
+            renderItem={({ item }) => {
+              const isOwnerSelf = canVerifySales && item.created_by === user?.id;
+              const canVerifyItem =
+                canVerifySales && !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
+              const canEditItem =
+                !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
+              return (
+                <BillRowCard
+                  item={item}
+                  isOwnerSelfBill={isOwnerSelf}
+                  canVerify={canVerifyItem}
+                  canEdit={canEditItem}
+                  busy={actionBusy}
+                  onPress={handleOpenBill}
+                  onEdit={(id) => setEditingSaleId(id)}
+                  onVerify={handleVerifyBill}
+                  onVoid={(id) => {
+                    setVoidReason('');
+                    setVoidSaleId(id);
+                  }}
+                />
+              );
+            }}
             renderSectionHeader={({ section }) => (
               <View style={styles.dateSectionHeader}>
                 <Text style={styles.dateSectionTitle}>{section.title}</Text>
@@ -292,6 +445,56 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
           saleId={selectedSaleId}
           onClose={() => setSelectedSaleId(null)}
         />
+
+        <EditBillModal
+          visible={!!editingSaleId}
+          saleId={editingSaleId}
+          onClose={() => setEditingSaleId(null)}
+          onSaved={() => {
+            setEditingSaleId(null);
+            fetchPage(null, false);
+          }}
+        />
+
+        <Modal
+          visible={!!voidSaleId}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setVoidSaleId(null)}
+        >
+          <View style={styles.voidOverlay}>
+            <View style={styles.voidCard}>
+              <Text style={styles.voidTitle}>Cancel Bill</Text>
+              <Text style={styles.voidSub}>Enter a reason for cancelling this salesman bill:</Text>
+              <TextInput
+                style={styles.voidInput}
+                placeholder="Reason (e.g. Wrong quantity or item)"
+                placeholderTextColor={theme.colors.text.muted}
+                value={voidReason}
+                onChangeText={setVoidReason}
+                multiline
+              />
+              <View style={styles.voidBtnsRow}>
+                <TouchableOpacity
+                  style={styles.voidCancelBtn}
+                  onPress={() => setVoidSaleId(null)}
+                  disabled={actionBusy}
+                >
+                  <Text style={styles.voidCancelText}>Back</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.voidConfirmBtn}
+                  onPress={handleConfirmVoid}
+                  disabled={actionBusy}
+                >
+                  <Text style={styles.voidConfirmText}>
+                    {actionBusy ? 'Cancelling...' : 'Confirm Cancel'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     </Modal>
   );
@@ -332,6 +535,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: theme.colors.text.primary,
+  },
+  billTabsRow: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  billTabBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    alignItems: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  billTabBtnActive: {
+    borderBottomColor: theme.colors.brand.primary,
+  },
+  billTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text.secondary,
+  },
+  billTabTextActive: {
+    color: theme.colors.brand.primaryDark,
   },
   filterSection: {
     backgroundColor: '#FFFFFF',
@@ -493,5 +720,104 @@ const styles = StyleSheet.create({
   noteText: {
     fontSize: 12,
     color: '#DC2626',
+  },
+  cardActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  cardActionBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  editActionBtn: {
+    backgroundColor: '#EEF2FF',
+  },
+  editActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.brand.primaryDark,
+  },
+  verifyActionBtn: {
+    backgroundColor: '#DCFCE7',
+  },
+  verifyActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  voidActionBtn: {
+    backgroundColor: '#FEE2E2',
+  },
+  voidActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  voidOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  voidCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+  },
+  voidTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  voidSub: {
+    fontSize: 13,
+    color: theme.colors.text.secondary,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  voidInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    padding: 10,
+    minHeight: 72,
+    textAlignVertical: 'top',
+    fontSize: 14,
+    color: theme.colors.text.primary,
+    marginBottom: 12,
+  },
+  voidBtnsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  voidCancelBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+  },
+  voidCancelText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  voidConfirmBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+  },
+  voidConfirmText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

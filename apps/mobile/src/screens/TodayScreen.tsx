@@ -59,6 +59,7 @@ export function TodayScreen({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [stockModalProduct, setStockModalProduct] = useState<ProductWithStock | null>(null);
   const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const [showRequestsModal, setShowRequestsModal] = useState(false);
   const [showReviewInbox, setShowReviewInbox] = useState(false);
   const [showSyncHealth, setShowSyncHealth] = useState(false);
@@ -159,14 +160,18 @@ export function TodayScreen({
       const db = await getDatabase();
       const todayService = new TodayService(db);
       const reqService = new StockRequestService(db);
-      const [data, pendingReqs, monthUdhaar, recentDays] = await Promise.all([
+      const ownerId = useSessionStore.getState().user?.id || 'owner';
+      const [data, pendingReqs, monthUdhaar, recentDays, pendingSales, pendingExpenses] = await Promise.all([
         todayService.getTodaySummary(selectedDateMs),
         reqService.getPendingCount(),
         todayService.getMonthlyUdhaarSummary(udhaarYear, udhaarMonth),
         todayService.getRecentDayCollections(7),
+        db.sales.getPendingReviews(ownerId, 50),
+        db.expenses.getPendingReviews(30),
       ]);
       setSummary(data);
       setPendingRequestsCount(pendingReqs);
+      setPendingReviewsCount(pendingSales.length + pendingExpenses.length);
       setMonthlyUdhaar(monthUdhaar);
       setDayCollections(recentDays);
       setGraphRefreshTick((t) => t + 1);
@@ -264,7 +269,9 @@ export function TodayScreen({
               activeOpacity={0.75}
               accessibilityLabel="Open sales and expense verification"
             >
-              <Text style={styles.headerActionPillText}>Verify</Text>
+              <Text style={styles.headerActionPillText}>
+                {pendingReviewsCount > 0 ? `Verify (${pendingReviewsCount})` : 'Verify'}
+              </Text>
             </TouchableOpacity>
           ) : null}
 

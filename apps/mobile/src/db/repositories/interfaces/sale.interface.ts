@@ -13,6 +13,14 @@ export interface CheckoutInput {
   items: SaleItemInput[];
 }
 
+export interface EditSaleInput {
+  saleId: string;
+  customerId?: string | null;
+  payment: 'CASH' | 'UPI' | 'CREDIT';
+  items: SaleItemInput[];
+  editedBy: string;
+}
+
 export interface CheckoutResult {
   saleId: string;
   billNo: string;
@@ -65,6 +73,7 @@ export interface BillsPageFilter {
   status?: 'ACTIVE' | 'CANCELLED' | 'UNVERIFIED';
   customerId?: string;
   createdBy?: string;
+  excludeCreatedBy?: string;
   dateFromMs?: number;
   dateToMs?: number;
   includeFlagCount?: boolean;
@@ -79,6 +88,7 @@ export interface BillsListRow {
   customer_name: string | null;
   customer_no: string | null;
   created_by: string;
+  created_by_name?: string | null;
   total_paise: number;
   payment: 'CASH' | 'UPI' | 'CREDIT';
   sold_at: number;
@@ -103,6 +113,7 @@ export interface CustomerTopProductRow {
 
 export interface ISaleRepository {
   executeCheckout(input: CheckoutInput): Promise<CheckoutResult>;
+  editSale(input: EditSaleInput): Promise<CheckoutResult>;
   findById(id: string): Promise<SaleWithItems | null>;
   findRecent(limit?: number): Promise<SaleRow[]>;
   getFrequentProductIds(limit?: number): Promise<string[]>;

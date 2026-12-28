@@ -5,6 +5,7 @@ import type {
   BillsPageFilter,
   CheckoutInput,
   CheckoutResult,
+  EditSaleInput,
   CustomerPurchaseSummary,
   CustomerTopProductRow,
   ISaleRepository,
@@ -335,6 +336,10 @@ export class SaleRepository implements ISaleRepository {
       clauses.push('s.created_by = ?');
       params.push(filter.createdBy);
     }
+    if (filter.excludeCreatedBy) {
+      clauses.push('s.created_by != ?');
+      params.push(filter.excludeCreatedBy);
+    }
     if (filter.customerId) {
       clauses.push('s.customer_id = ?');
       params.push(filter.customerId);
@@ -383,11 +388,13 @@ export class SaleRepository implements ISaleRepository {
     return await this.driver.getAllAsync<BillsListRow>(
       `
       SELECT s.id, s.bill_no, s.customer_id, c.name AS customer_name, c.customer_no,
-             s.created_by, s.total_paise, s.payment, s.sold_at,
+             s.created_by, COALESCE(ud.display_name, ud.name) AS created_by_name,
+             s.total_paise, s.payment, s.sold_at,
              r.decision, r.note AS review_note,
              ${flagSelect}
       FROM sale s
       LEFT JOIN customer c ON c.id = s.customer_id
+      LEFT JOIN user_directory ud ON ud.id = s.created_by
       LEFT JOIN sale_review r ON r.sale_id = s.id
       ${whereSql}
       ORDER BY s.sold_at DESC, s.id DESC
@@ -587,6 +594,247 @@ export class SaleRepository implements ISaleRepository {
         [opId, JSON.stringify(payload)],
       );
     });
+  }
+
+  /**
+   * Edit an existing non-voided bill by atomically voiding the original bill
+   * (restoring its stock/ledger) and creating a replacement bill with updated items/payment/customer.
+   */
+  async editSale(input: EditSaleInput): Promise<CheckoutResult> {
+    if (!input.items || input.items.length === 0) {
+      throw new Error('Bill must contain at least one item');
+    }
+    if (input.payment === 'CREDIT' && !input.customerId) {
+      throw new Error('Credit sales require a valid customer');
+    }
+
+    const now = Date.now();
+    const newSaleId = generateUuid();
+    const newOpId = generateUuid();
+    const voidOpId = generateUuid();
+
+    const processedItems = input.items.map((item) => {
+      const lineTotalPaise = calculateLineTotal(item.qtyMilli, item.unitPricePaise);
+      return {
+        id: generateUuid(),
+        productId: item.productId,
+        qtyMilli: item.qtyMilli,
+        unitPricePaise: item.unitPricePaise,
+        lineTotalPaise,
+      };
+    });
+
+    const totalPaise = calculateSaleTotal(processedItems);
+
+    const stockMovements = processedItems.map((item) => ({
+      id: generateUuid(),
+      product_id: item.productId,
+      delta_milli: -item.qtyMilli,
+      reason: 'SALE' as const,
+      ref_id: newSaleId,
+      at: now,
+    }));
+
+    const ledgerEntry =
+      input.payment === 'CREDIT' && input.customerId
+        ? {
+            id: generateUuid(),
+            customer_id: input.customerId,
+            delta_paise: totalPaise,
+            reason: 'CREDIT_SALE' as const,
+            ref_id: newSaleId,
+            at: now,
+          }
+        : null;
+
+    const createPayload: CreateSalePayload = {
+      sale: {
+        id: newSaleId,
+        customer_id: input.customerId ?? null,
+        total_paise: totalPaise,
+        payment: input.payment,
+        sold_at: now,
+      },
+      items: processedItems.map((i) => ({
+        id: i.id,
+        sale_id: newSaleId,
+        product_id: i.productId,
+        qty_milli: i.qtyMilli,
+        unit_price_paise: i.unitPricePaise,
+        line_total_paise: i.lineTotalPaise,
+      })),
+      movements: stockMovements,
+      ledger_entry: ledgerEntry,
+    };
+
+    const editedBy = input.editedBy || 'owner';
+    let allocatedBillNo = '';
+
+    await this.driver.withExclusiveTransaction(async (tx) => {
+      const oldSale = await tx.getFirstAsync<{ id: string }>(
+        `SELECT id FROM sale WHERE id = ?;`,
+        [input.saleId],
+      );
+      if (!oldSale) {
+        throw new Error('Original bill not found');
+      }
+
+      const oldReview = await tx.getFirstAsync<{ decision: string }>(
+        `SELECT decision FROM sale_review WHERE sale_id = ?;`,
+        [input.saleId],
+      );
+      if (oldReview?.decision === 'VOIDED' || oldReview?.decision === 'VERIFIED') {
+        throw new Error('Only unverified bills can be edited');
+      }
+
+      // Allocate bill_no for the replacement bill
+      const dcRow = await tx.getFirstAsync<{ value: string }>(
+        `SELECT value FROM sync_state WHERE key = 'device_code';`,
+      );
+      const deviceCode = dcRow?.value && /^D[0-9]{1,2}$/.test(dcRow.value) ? dcRow.value : 'D1';
+      const seqRow = await tx.getFirstAsync<{ value: string }>(
+        `SELECT value FROM sync_state WHERE key = 'bill_seq';`,
+      );
+      const nextSeq = (parseInt(seqRow?.value ?? '0', 10) || 0) + 1;
+      allocatedBillNo = `${deviceCode}-${String(nextSeq).padStart(6, '0')}`;
+      await tx.runAsync(
+        `INSERT INTO sync_state (key, value) VALUES ('bill_seq', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+        [String(nextSeq)],
+      );
+      createPayload.sale.bill_no = allocatedBillNo;
+
+      // 1. Void original bill and restore its stock locally
+      const voidNote = `Edited - replaced by ${allocatedBillNo}`;
+      await tx.runAsync(
+        `INSERT INTO sale_review (sale_id, decision, reviewed_by, reviewed_at, note)
+         VALUES (?, 'VOIDED', ?, ?, ?)
+         ON CONFLICT(sale_id) DO UPDATE SET
+           decision = 'VOIDED',
+           reviewed_by = excluded.reviewed_by,
+           reviewed_at = excluded.reviewed_at,
+           note = excluded.note;`,
+        [input.saleId, editedBy, now, voidNote],
+      );
+
+      const oldItems = await tx.getAllAsync<{ product_id: string; qty_milli: number }>(
+        `SELECT product_id, qty_milli FROM sale_item WHERE sale_id = ?;`,
+        [input.saleId],
+      );
+      for (const oldItem of oldItems) {
+        await tx.runAsync(
+          `INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
+           VALUES (?, ?, ?, ?, 'VOID', ?, ?);`,
+          [generateUuid(), oldItem.product_id, editedBy, oldItem.qty_milli, input.saleId, now],
+        );
+        await tx.runAsync(
+          `UPDATE stock_level SET stock_milli = stock_milli + ?, updated_at = ? WHERE product_id = ?;`,
+          [oldItem.qty_milli, now, oldItem.product_id],
+        ).catch(() => {});
+      }
+
+      const voidPayload = {
+        id: generateUuid(),
+        sale_id: input.saleId,
+        decision: 'VOIDED',
+        note: voidNote,
+        reviewed_at: now,
+      };
+      await tx.runAsync(
+        `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
+         VALUES (?, 'SALE_REVIEW', ?, 'PENDING', 0, 0);`,
+        [voidOpId, JSON.stringify(voidPayload)],
+      );
+
+      // 2. Validate stock for replacement bill
+      const qtyByProduct = new Map<string, number>();
+      for (const item of processedItems) {
+        qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.qtyMilli);
+      }
+      for (const [productId, requiredQty] of qtyByProduct.entries()) {
+        const prodRow = await tx.getFirstAsync<{ name: string }>(
+          `SELECT name FROM product WHERE id = ?;`,
+          [productId],
+        );
+        const levelRow = await tx
+          .getFirstAsync<{ stock_milli: number }>(
+            `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
+            [productId],
+          )
+          .catch(() => null);
+        let available = levelRow?.stock_milli;
+        if (available === undefined || available === null) {
+          const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
+            `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
+            [productId],
+          );
+          available = sumRow?.stock_milli ?? 0;
+        }
+        if (available < requiredQty) {
+          const availFormatted = Number((available / 1000).toFixed(3)).toString();
+          throw new Error(
+            `Insufficient stock for ${prodRow?.name || 'item'} (${availFormatted} available). Stock cannot go negative.`,
+          );
+        }
+      }
+
+      // 3. Insert replacement sale, items, movements, ledger, and outbox
+      await tx.runAsync(
+        `INSERT INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [newSaleId, allocatedBillNo, input.customerId ?? null, editedBy, totalPaise, input.payment, now],
+      );
+
+      for (const item of processedItems) {
+        await tx.runAsync(
+          `INSERT INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
+           VALUES (?, ?, ?, ?, ?, ?);`,
+          [item.id, newSaleId, item.productId, item.qtyMilli, item.unitPricePaise, item.lineTotalPaise],
+        );
+      }
+
+      for (const sm of stockMovements) {
+        await tx.runAsync(
+          `INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?);`,
+          [sm.id, sm.product_id, editedBy, sm.delta_milli, sm.reason, sm.ref_id, sm.at],
+        );
+        await tx.runAsync(
+          `UPDATE stock_level SET stock_milli = stock_milli + ?, updated_at = ? WHERE product_id = ?;`,
+          [sm.delta_milli, now, sm.product_id],
+        ).catch(() => {});
+      }
+
+      if (ledgerEntry) {
+        await tx.runAsync(
+          `INSERT INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?);`,
+          [
+            ledgerEntry.id,
+            ledgerEntry.customer_id,
+            editedBy,
+            ledgerEntry.delta_paise,
+            ledgerEntry.reason,
+            ledgerEntry.ref_id,
+            ledgerEntry.at,
+          ],
+        );
+      }
+
+      await tx.runAsync(
+        `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
+         VALUES (?, 'CREATE_SALE', ?, 'PENDING', 0, 0);`,
+        [newOpId, JSON.stringify(createPayload)],
+      );
+    });
+
+    return {
+      saleId: newSaleId,
+      billNo: allocatedBillNo,
+      totalPaise,
+      opId: newOpId,
+      itemsCount: processedItems.length,
+    };
   }
 }
 

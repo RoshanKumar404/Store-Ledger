@@ -17,7 +17,7 @@ import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
 import { getUserDirectoryName } from '../db/v31-queries';
 import { useSessionStore } from '../store/session.store';
-import { runSyncCycle } from '../services/sync.service';
+import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
 import { ReceiptModal } from '../components/pos/ReceiptModal';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -91,6 +91,9 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
 
   useEffect(() => {
     let active = true;
+    const unsub = subscribeToSyncUpdates(() => {
+      if (active) loadPendingItems();
+    });
     (async () => {
       await loadPendingItems();
       await runSyncCycle().catch(() => {});
@@ -100,6 +103,7 @@ export function OwnerReviewInboxScreen({ onBack }: OwnerReviewInboxScreenProps) 
     })();
     return () => {
       active = false;
+      unsub();
     };
   }, [loadPendingItems]);
 
