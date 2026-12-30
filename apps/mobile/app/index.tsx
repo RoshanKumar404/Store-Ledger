@@ -10,6 +10,7 @@ import {
   Easing,
   Platform,
   Alert,
+  PanResponder,
 } from 'react-native';
 import { isWithinOfficeHours } from '@kirana/shared';
 import { clearAuthSession } from '../src/security/secure-store';
@@ -389,8 +390,30 @@ export default function DashboardScreen() {
     return true;
   });
 
+  const screenTabs = availableTabs.filter((t) => t.id !== 'ADD');
+  const swipeStateRef = useRef({ activeDockTab, screenTabs });
+  swipeStateRef.current = { activeDockTab, screenTabs };
+
+  const tabSwipeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, gs) =>
+        Math.abs(gs.dx) > 32 && Math.abs(gs.dx) > Math.abs(gs.dy) * 2.2,
+      onPanResponderRelease: (_evt, gs) => {
+        const { activeDockTab: cur, screenTabs: tabs } = swipeStateRef.current;
+        if (tabs.length < 2) return;
+        const idx = tabs.findIndex((t) => t.id === cur);
+        if (idx < 0) return;
+        if (gs.dx < -60 && idx < tabs.length - 1) {
+          setActiveDockTab(tabs[idx + 1]!.id);
+        } else if (gs.dx > 60 && idx > 0) {
+          setActiveDockTab(tabs[idx - 1]!.id);
+        }
+      },
+    }),
+  ).current;
+
   return (
-    <View style={styles.container}>
+    <View style={styles.container} {...tabSwipeResponder.panHandlers}>
       <Animated.View
         key={activeDockTab}
         style={{

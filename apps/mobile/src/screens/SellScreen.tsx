@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
+import { getAllProductPacks, type ProductPackConfig } from '../db/product-packs';
 import { PosService } from '../services/pos.service';
 import { CustomerService } from '../services/customer.service';
 import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
@@ -102,8 +103,14 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   const [completedReceipt, setCompletedReceipt] = useState<CheckoutResult | null>(null);
   const [lastSavedBillNumber, setLastSavedBillNumber] = useState<string | null>(null);
 
-  // Horizontal Scroll vs Grid layout toggle
+  // Horizontal Scroll vs Grid layout toggle & Cards vs Form mode
   const [isHorizontalScroll, setIsHorizontalScroll] = useState(true);
+  const [salesLayout, setSalesLayout] = useState<'CARDS' | 'FORM'>('CARDS');
+  const [productPacks, setProductPacks] = useState<Record<string, ProductPackConfig>>({});
+  const [selectedFormProduct, setSelectedFormProduct] = useState<ProductWithStock | null>(null);
+  const [formQtyText, setFormQtyText] = useState('1');
+  const [formPriceText, setFormPriceText] = useState('');
+  const [formUnitMode, setFormUnitMode] = useState<'base' | 'sub' | 'pack'>('base');
 
   // Bill Form state (Bill No., Date, Customer)
   const [billNumber, setBillNumber] = useState<string>('D1-000001');
@@ -133,16 +140,22 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
       const db = await getDatabase();
       const service = await getPosService();
       const custService = new CustomerService(db);
-      const [prods, deviceCode, billSeqStr, customerList] = await Promise.all([
+      const [prods, deviceCode, billSeqStr, customerList, packs, savedLayout] = await Promise.all([
         service.getFrequentProducts(24),
         db.syncState.getDeviceCode(),
         db.syncState.get('bill_seq'),
         custService.getCustomers(),
+        getAllProductPacks(db),
+        db.syncState.get('sales_layout_mode'),
       ]);
       const nextSeq = (parseInt(billSeqStr ?? '0', 10) || 0) + 1;
       setFrequentProducts(prods);
       setBillNumber(`${deviceCode}-${String(nextSeq).padStart(6, '0')}`);
       setCustomers(customerList);
+      setProductPacks(packs);
+      if (savedLayout === 'FORM' || savedLayout === 'CARDS') {
+        setSalesLayout(savedLayout);
+      }
     } catch {
       // Handled silently
     } finally {
@@ -332,6 +345,80 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
     paymentMode,
     selectedCustomer,
     user?.id,
+  ]);
+
+  const handleToggleSalesLayout = useCallback(async () => {
+    const next: 'CARDS' | 'FORM' = salesLayout === 'CARDS' ? 'FORM' : 'CARDS';
+    setSalesLayout(next);
+    setSelectedFormProduct(null);
+    try {
+      const db = await getDatabase();
+      await db.syncState.set('sales_layout_mode', next);
+    } catch {
+      // ignore
+    }
+  }, [salesLayout]);
+
+  const handleSelectFormProduct = useCallback((prod: ProductWithStock) => {
+    setSelectedFormProduct(prod);
+    setFormQtyText('1');
+    setFormPriceText(
+      (prod.price_paise / 100).toFixed(prod.price_paise % 100 === 0 ? 0 : 2),
+    );
+    setFormUnitMode('base');
+    setSearchQuery('');
+  }, []);
+
+  const handleAddFormProductToBill = useCallback(() => {
+    if (!selectedFormProduct) return;
+    const qtyNum = parseFloat(formQtyText);
+    if (isNaN(qtyNum) || qtyNum <= 0) {
+      Alert.alert('Invalid Quantity', 'Please enter a valid quantity greater than 0.');
+      return;
+    }
+
+    const pack = productPacks[selectedFormProduct.id];
+    let factor = 1000;
+    if (formUnitMode === 'sub' && (selectedFormProduct.unit === 'kg' || selectedFormProduct.unit === 'l')) {
+      factor = 1;
+    } else if (formUnitMode === 'pack' && pack) {
+      factor = pack.pack_qty_milli;
+    }
+    const qtyMilli = Math.round(qtyNum * factor);
+    if (qtyMilli <= 0) {
+      Alert.alert('Invalid Quantity', 'Quantity must be greater than 0.');
+      return;
+    }
+
+    const existingQty = cartItems.find((i) => i.productId === selectedFormProduct.id)?.qtyMilli ?? 0;
+    if (selectedFormProduct.stock_milli < existingQty + qtyMilli) {
+      const avail = Number((selectedFormProduct.stock_milli / 1000).toFixed(3));
+      Alert.alert(
+        'Insufficient Stock',
+        `${selectedFormProduct.name} only has ${avail} ${selectedFormProduct.unit} left.`,
+      );
+      return;
+    }
+
+    addItem(selectedFormProduct, qtyMilli);
+    if (canEditPrice) {
+      const parsedPrice = parseFloat(formPriceText);
+      if (!isNaN(parsedPrice) && parsedPrice >= 0) {
+        updateItemPrice(selectedFormProduct.id, Math.round(parsedPrice * 100));
+      }
+    }
+    setSelectedFormProduct(null);
+    setFormQtyText('1');
+  }, [
+    selectedFormProduct,
+    formQtyText,
+    formPriceText,
+    formUnitMode,
+    productPacks,
+    cartItems,
+    addItem,
+    canEditPrice,
+    updateItemPrice,
   ]);
 
   const displayedProducts = searchQuery.trim().length > 0 ? searchResults : frequentProducts;
@@ -572,26 +659,171 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
             </TouchableOpacity>
           ) : null}
 
+          {salesLayout === 'CARDS' ? (
+            <TouchableOpacity
+              style={styles.viewToggleBtn}
+              onPress={() => setIsHorizontalScroll((prev) => !prev)}
+              accessibilityLabel="Toggle item sheet layout"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons
+                name={isHorizontalScroll ? 'grid-outline' : 'swap-horizontal-outline'}
+                size={18}
+                color={theme.colors.brand.primary}
+              />
+            </TouchableOpacity>
+          ) : null}
+
           <TouchableOpacity
-            style={styles.viewToggleBtn}
-            onPress={() => setIsHorizontalScroll((prev) => !prev)}
-            accessibilityLabel="Toggle item sheet layout"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={styles.layoutModePill}
+            onPress={handleToggleSalesLayout}
+            accessibilityLabel="Switch between Cards and Normal Form billing"
           >
-            <Ionicons
-              name={isHorizontalScroll ? 'grid-outline' : 'swap-horizontal-outline'}
-              size={18}
-              color={theme.colors.brand.primary}
-            />
+            <Text style={styles.layoutModePillText}>
+              {salesLayout === 'CARDS' ? 'Form' : 'Cards'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Quick-Tap Horizontally Scrollable Item Sheet / Grid */}
+      {/* Quick-Tap Horizontally Scrollable Item Sheet / Grid / Normal Form */}
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.colors.brand.primary} />
         </View>
+      ) : salesLayout === 'FORM' ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.formModeContent} keyboardShouldPersistTaps="handled">
+          {selectedFormProduct ? (
+            <View style={styles.formEntryCard}>
+              <View style={styles.formEntryHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.formProductTitle}>{selectedFormProduct.name}</Text>
+                  <Text style={styles.formProductSub}>
+                    Stock: {Number((selectedFormProduct.stock_milli / 1000).toFixed(2))} {selectedFormProduct.unit} · Base ₹
+                    {(selectedFormProduct.price_paise / 100).toFixed(selectedFormProduct.price_paise % 100 === 0 ? 0 : 2)}/{selectedFormProduct.unit}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setSelectedFormProduct(null)}>
+                  <Text style={styles.clearSearchText}>Change</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Multi-unit selector */}
+              <View style={styles.formUnitRow}>
+                <TouchableOpacity
+                  style={[styles.formUnitChip, formUnitMode === 'base' && styles.formUnitChipActive]}
+                  onPress={() => setFormUnitMode('base')}
+                >
+                  <Text style={[styles.formUnitText, formUnitMode === 'base' && styles.formUnitTextActive]}>
+                    {selectedFormProduct.unit}
+                  </Text>
+                </TouchableOpacity>
+                {selectedFormProduct.unit === 'kg' || selectedFormProduct.unit === 'l' ? (
+                  <TouchableOpacity
+                    style={[styles.formUnitChip, formUnitMode === 'sub' && styles.formUnitChipActive]}
+                    onPress={() => setFormUnitMode('sub')}
+                  >
+                    <Text style={[styles.formUnitText, formUnitMode === 'sub' && styles.formUnitTextActive]}>
+                      {selectedFormProduct.unit === 'kg' ? 'g' : 'ml'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+                {productPacks[selectedFormProduct.id] ? (
+                  <TouchableOpacity
+                    style={[styles.formUnitChip, formUnitMode === 'pack' && styles.formUnitChipActive]}
+                    onPress={() => setFormUnitMode('pack')}
+                  >
+                    <Text style={[styles.formUnitText, formUnitMode === 'pack' && styles.formUnitTextActive]}>
+                      {productPacks[selectedFormProduct.id]!.pack_unit} (×
+                      {Number((productPacks[selectedFormProduct.id]!.pack_qty_milli / 1000).toFixed(2))}{' '}
+                      {selectedFormProduct.unit})
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <View style={styles.formInputsRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.formFieldLabel}>Quantity</Text>
+                  <TextInput
+                    style={styles.formFieldInput}
+                    value={formQtyText}
+                    onChangeText={setFormQtyText}
+                    keyboardType="decimal-pad"
+                    selectTextOnFocus
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.formFieldLabel}>Price (₹ / {selectedFormProduct.unit})</Text>
+                  {canEditPrice ? (
+                    <TextInput
+                      style={styles.formFieldInput}
+                      value={formPriceText}
+                      onChangeText={setFormPriceText}
+                      keyboardType="decimal-pad"
+                      selectTextOnFocus
+                    />
+                  ) : (
+                    <View style={[styles.formFieldInput, { backgroundColor: '#F1F5F9', justifyContent: 'center' }]}>
+                      <Text style={{ fontSize: 15, fontWeight: '700', color: theme.colors.text.secondary }}>
+                        ₹{formPriceText}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <TouchableOpacity style={styles.formAddBtn} onPress={handleAddFormProductToBill}>
+                  <Text style={styles.formAddBtnText}>+ Add</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.formSearchResults}>
+              <Text style={styles.formSectionHeading}>
+                {searchQuery.trim() ? 'Matching Products' : 'Recent Products — Tap to Add'}
+              </Text>
+              {displayedProducts.slice(0, 12).map((p) => {
+                const pack = productPacks[p.id];
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={styles.formSearchRow}
+                    onPress={() => handleSelectFormProduct(p)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.formSearchName}>{p.name}</Text>
+                      <Text style={styles.formSearchMeta}>
+                        Stock: {Number((p.stock_milli / 1000).toFixed(2))} {p.unit}
+                        {pack ? ` · 1 ${pack.pack_unit} = ${Number((pack.pack_qty_milli / 1000).toFixed(2))} ${p.unit}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.formSearchPrice}>
+                      ₹{(p.price_paise / 100).toFixed(p.price_paise % 100 === 0 ? 0 : 2)}/{p.unit}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {cartItems.length > 0 ? (
+            <View style={{ marginTop: 12 }}>
+              <Text style={styles.formSectionHeading}>Current Bill Items ({cartItems.length})</Text>
+              {cartItems.map((item) => (
+                <CartItemRow
+                  key={item.productId}
+                  item={item}
+                  onIncrement={incrementQty}
+                  onDecrement={decrementQty}
+                  onUpdateQty={updateItemQty}
+                  onUpdatePrice={updateItemPrice}
+                  onRemove={removeItem}
+                  onEditWeight={handleOpenWeightModal}
+                  canEditPrice={canEditPrice}
+                />
+              ))}
+            </View>
+          ) : null}
+        </ScrollView>
       ) : isHorizontalScroll ? (
         <FlatList
           key="horizontal-sheet"
@@ -1111,6 +1343,141 @@ const styles = StyleSheet.create({
     borderLeftColor: theme.colors.surface.border,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  layoutModePill: {
+    marginLeft: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#EEF2FF',
+  },
+  layoutModePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.brand.primaryDark,
+  },
+  formModeContent: {
+    padding: 12,
+    paddingBottom: 230,
+  },
+  formEntryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 10,
+  },
+  formEntryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  formProductTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+  },
+  formProductSub: {
+    fontSize: 12,
+    color: theme.colors.text.secondary,
+    marginTop: 2,
+  },
+  formUnitRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  formUnitChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
+  },
+  formUnitChipActive: {
+    backgroundColor: theme.colors.brand.primary,
+  },
+  formUnitText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text.secondary,
+  },
+  formUnitTextActive: {
+    color: '#FFFFFF',
+  },
+  formInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  formFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.text.muted,
+    marginBottom: 4,
+  },
+  formFieldInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    fontSize: 15,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    minHeight: 42,
+  },
+  formAddBtn: {
+    backgroundColor: theme.colors.brand.primary,
+    paddingHorizontal: 16,
+    height: 42,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  formAddBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  formSectionHeading: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text.muted,
+    marginBottom: 8,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  formSearchResults: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  formSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  formSearchName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  formSearchMeta: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 2,
+  },
+  formSearchPrice: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.brand.primary,
   },
   horizontalContent: {
     paddingHorizontal: 12,

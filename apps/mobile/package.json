@@ -20,6 +20,7 @@
     "@kirana/sync-core": "workspace:*",
     "expo": "~52.0.49",
     "expo-constants": "~17.0.7",
+    "expo-image-picker": "~16.0.6",
     "expo-linking": "~7.0.5",
     "expo-print": "^14.0.3",
     "expo-router": "~4.0.17",

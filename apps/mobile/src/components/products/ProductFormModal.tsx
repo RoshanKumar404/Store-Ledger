@@ -13,6 +13,8 @@ import {
   Alert,
 } from 'react-native';
 import { theme } from '../../theme/tokens';
+import { getDatabase } from '../../db';
+import { getProductPack, setProductPack } from '../../db/product-packs';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 import type { CreateProductInput, UpdateProductFields } from '../../services/product.service';
 
@@ -55,6 +57,8 @@ export function ProductFormModal({
   const [barcode, setBarcode] = useState('');
   const [initialStockInput, setInitialStockInput] = useState('');
   const [addStockInput, setAddStockInput] = useState('');
+  const [packUnitInput, setPackUnitInput] = useState('');
+  const [packQtyInput, setPackQtyInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -81,6 +85,17 @@ export function ProductFormModal({
       setBarcode(productToEdit.barcode || '');
       setInitialStockInput('');
       setAddStockInput('');
+      setPackUnitInput('');
+      setPackQtyInput('');
+      getDatabase()
+        .then((db) => getProductPack(db, productToEdit.id))
+        .then((pack) => {
+          if (pack) {
+            setPackUnitInput(pack.pack_unit);
+            setPackQtyInput(String(Number((pack.pack_qty_milli / 1000).toFixed(3))));
+          }
+        })
+        .catch(() => {});
     } else {
       setName('');
       setSelectedUnit('pc');
@@ -91,6 +106,8 @@ export function ProductFormModal({
       setBarcode('');
       setInitialStockInput('');
       setAddStockInput('');
+      setPackUnitInput('');
+      setPackQtyInput('');
     }
     setErrorMessage(null);
   }, [productToEdit, visible]);
@@ -136,6 +153,12 @@ export function ProductFormModal({
 
     setIsSubmitting(true);
     try {
+      const parsedPackQty = parseFloat(packQtyInput);
+      const packQtyMilli =
+        !isNaN(parsedPackQty) && parsedPackQty > 0 ? Math.round(parsedPackQty * 1000) : null;
+      const trimmedPackUnit = packUnitInput.trim().toLowerCase() || null;
+
+      let savedProductId = productToEdit?.id ?? '';
       if (isEditing && productToEdit) {
         await onSubmitUpdate(productToEdit.id, {
           name: trimmedName,
@@ -146,7 +169,7 @@ export function ProductFormModal({
           add_stock_milli: addStockMilli > 0 ? addStockMilli : undefined,
         });
       } else {
-        await onSubmitCreate({
+        savedProductId = await onSubmitCreate({
           name: trimmedName,
           unit: finalUnit,
           price_paise: pricePaise,
@@ -154,6 +177,11 @@ export function ProductFormModal({
           barcode: barcode.trim() || null,
           initial_stock_milli: initialStockMilli > 0 ? initialStockMilli : undefined,
         });
+      }
+
+      if (savedProductId) {
+        const db = await getDatabase();
+        await setProductPack(db, savedProductId, trimmedPackUnit, packQtyMilli);
       }
       onClose();
     } catch (err: any) {
@@ -393,6 +421,40 @@ export function ProductFormModal({
                 keyboardType="decimal-pad"
                 editable={!isSubmitting}
               />
+            </View>
+
+            {/* Pack / Alternate Unit Conversion (Optional) */}
+            <View style={styles.inputGroup}>
+              <View style={styles.labelRow}>
+                <Text style={styles.inputLabel}>Pack / Bulk Unit (Optional)</Text>
+                <Text style={styles.inputOptionalLabel}>Multi-Unit</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={packUnitInput}
+                  onChangeText={setPackUnitInput}
+                  placeholder="Pack name (e.g. bag, pkt, box)"
+                  placeholderTextColor={theme.colors.text.muted}
+                  autoCapitalize="none"
+                  editable={!isSubmitting}
+                />
+                <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.secondary }}>
+                  =
+                </Text>
+                <TextInput
+                  style={[styles.input, { width: 92 }]}
+                  value={packQtyInput}
+                  onChangeText={setPackQtyInput}
+                  placeholder={`Qty (${activeUnitLabel})`}
+                  placeholderTextColor={theme.colors.text.muted}
+                  keyboardType="decimal-pad"
+                  editable={!isSubmitting}
+                />
+              </View>
+              <Text style={styles.fieldHint}>
+                Example: 1 bag = 50 kg, or 1 box = 20 pkt. Allows selling & stocking in either unit.
+              </Text>
             </View>
 
             {/* Barcode (Optional) */}
