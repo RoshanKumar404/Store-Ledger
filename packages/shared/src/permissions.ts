@@ -87,6 +87,7 @@ export const OP_PERMISSIONS: Record<OpType, PermissionCheck> = {
   PURCHASE_CREATE: { type: 'ROLE_OWNER' },
   SUPPLIER_PAYMENT: { type: 'ROLE_OWNER' },
   SALE_REVIEW: { type: 'ROLE_OWNER' },
+  SALE_EDIT: { type: 'FLAG', flag: 'sell', roles: ['SALESMAN'] },
   STOCK_REVIEW: { type: 'ROLE_OWNER' },
   EXPENSE_REVIEW: { type: 'ROLE_OWNER' },
   CASH_CLOSE: { type: 'ALWAYS_STAFF' },

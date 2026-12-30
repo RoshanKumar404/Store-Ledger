@@ -11,6 +11,7 @@ interface CartItemRowProps {
   onUpdatePrice: (productId: string, newPricePaise: number) => void;
   onRemove: (productId: string) => void;
   onEditWeight?: (item: CartItem) => void;
+  canEditPrice?: boolean;
 }
 
 function formatQtyInput(qtyMilli: number, unit: string): string {
@@ -34,6 +35,7 @@ export const CartItemRow = React.memo(function CartItemRow({
   onUpdatePrice,
   onRemove,
   onEditWeight,
+  canEditPrice = true,
 }: CartItemRowProps) {
   const lineTotalRupees = (item.lineTotalPaise / 100).toFixed(2);
   const isFractionalUnit = item.unit === 'kg' || item.unit === 'l';
@@ -117,16 +119,20 @@ export const CartItemRow = React.memo(function CartItemRow({
       <View style={styles.bottomRow}>
         <View style={styles.priceEditRow}>
           <Text style={styles.currencyPrefix}>₹</Text>
-          <TextInput
-            style={styles.priceInput}
-            value={priceText}
-            onChangeText={handlePriceChange}
-            onFocus={() => setIsEditingPrice(true)}
-            onBlur={handlePriceBlur}
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            accessibilityLabel={`Selling price for ${item.name}`}
-          />
+          {canEditPrice ? (
+            <TextInput
+              style={styles.priceInput}
+              value={priceText}
+              onChangeText={handlePriceChange}
+              onFocus={() => setIsEditingPrice(true)}
+              onBlur={handlePriceBlur}
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              accessibilityLabel={`Selling price for ${item.name}`}
+            />
+          ) : (
+            <Text style={styles.priceReadOnlyText}>{priceText}</Text>
+          )}
           <Text style={styles.perUnitLabel}>/ {item.unit}</Text>
           {isFractionalUnit && onEditWeight ? (
             <TouchableOpacity
@@ -248,6 +254,14 @@ const styles = StyleSheet.create({
     color: theme.colors.text.primary,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
+  },
+  priceReadOnlyText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.text.primary,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    fontVariant: ['tabular-nums'],
   },
   perUnitLabel: {
     fontSize: 11,

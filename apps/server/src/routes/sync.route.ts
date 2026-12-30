@@ -689,6 +689,156 @@ async function applyOp(
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
     }
 
+    case OP_TYPES.SALE_EDIT: {
+      const se = op.payload;
+
+      const expectedItems = se.items.map((item) => ({
+        ...item,
+        expectedTotal: calculateLineTotal(item.qty_milli, item.unit_price_paise),
+      }));
+      for (const item of expectedItems) {
+        if (item.expectedTotal !== item.line_total_paise) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.TOTAL_MISMATCH };
+        }
+      }
+      const expectedTotal = calculateSaleTotal(
+        expectedItems.map((i) => ({ lineTotalPaise: i.expectedTotal })),
+      );
+      if (expectedTotal !== se.total_paise) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.TOTAL_MISMATCH };
+      }
+
+      const saleRes = await client.query<{
+        id: string;
+        customer_id: string | null;
+        payment: string;
+        total_paise: string;
+        created_by: string;
+      }>(
+        'SELECT id, customer_id, payment, total_paise, created_by FROM sale WHERE shop_id = $1 AND id = $2 FOR UPDATE',
+        [shopId, se.sale_id],
+      );
+      const existingSale = saleRes.rows[0];
+      if (!existingSale) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.NOT_FOUND_IN_SHOP };
+      }
+
+      const isOwnerOrVerifier = can(user, 'verify_sales');
+      if (existingSale.created_by !== userId && !isOwnerOrVerifier) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.FORBIDDEN };
+      }
+
+      const reviewRes = await client.query<{ decision: string }>(
+        'SELECT decision FROM sale_review WHERE shop_id = $1 AND sale_id = $2',
+        [shopId, se.sale_id],
+      );
+      const currentDecision = reviewRes.rows[0]?.decision;
+      if (currentDecision === 'VOIDED' || currentDecision === 'VERIFIED') {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.INVALID_TRANSITION };
+      }
+
+      // 1. Compute per-product stock delta (oldQty - newQty)
+      const oldItemsRes = await client.query<{ product_id: string; qty_milli: string }>(
+        'SELECT product_id, qty_milli FROM sale_item WHERE shop_id = $1 AND sale_id = $2',
+        [shopId, se.sale_id],
+      );
+      const oldQtyByProd = new Map<string, number>();
+      for (const row of oldItemsRes.rows) {
+        oldQtyByProd.set(row.product_id, (oldQtyByProd.get(row.product_id) ?? 0) + Number(row.qty_milli));
+      }
+      const newQtyByProd = new Map<string, number>();
+      for (const item of se.items) {
+        newQtyByProd.set(item.product_id, (newQtyByProd.get(item.product_id) ?? 0) + item.qty_milli);
+      }
+
+      const allProdIds = new Set([...oldQtyByProd.keys(), ...newQtyByProd.keys()]);
+      for (const productId of allProdIds) {
+        const diffMilli = (oldQtyByProd.get(productId) ?? 0) - (newQtyByProd.get(productId) ?? 0);
+        if (diffMilli !== 0) {
+          const mvId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'ADJUSTMENT', $6, to_timestamp($7 / 1000.0))`,
+            [mvId, shopId, productId, userId, diffMilli, se.sale_id, se.edited_at],
+          );
+          await appendChangeLog(client, shopId, 'stock_movement', mvId, op.opId);
+          await updateStockLevelProjection(client, shopId, productId, diffMilli, op.opId);
+        }
+      }
+
+      // 2. Adjust customer credit balance if payment/customer/total changed
+      const oldTotal = Number(existingSale.total_paise);
+      const oldCreditCust = existingSale.payment === 'CREDIT' ? existingSale.customer_id : null;
+      const newCreditCust = se.payment === 'CREDIT' ? (se.customer_id ?? null) : null;
+
+      if (oldCreditCust && oldCreditCust === newCreditCust) {
+        const netDelta = se.total_paise - oldTotal;
+        if (netDelta !== 0) {
+          const ledgerId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO ledger_entry (id, shop_id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'ADJUSTMENT', $6, to_timestamp($7 / 1000.0))`,
+            [ledgerId, shopId, newCreditCust, userId, netDelta, se.sale_id, se.edited_at],
+          );
+          await appendChangeLog(client, shopId, 'ledger_entry', ledgerId, op.opId);
+          await updateCustomerBalanceProjection(client, shopId, newCreditCust, netDelta, op.opId);
+        }
+      } else {
+        if (oldCreditCust && oldTotal !== 0) {
+          const revLedgerId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO ledger_entry (id, shop_id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'ADJUSTMENT', $6, to_timestamp($7 / 1000.0))`,
+            [revLedgerId, shopId, oldCreditCust, userId, -oldTotal, se.sale_id, se.edited_at],
+          );
+          await appendChangeLog(client, shopId, 'ledger_entry', revLedgerId, op.opId);
+          await updateCustomerBalanceProjection(client, shopId, oldCreditCust, -oldTotal, op.opId);
+        }
+        if (newCreditCust && se.total_paise !== 0) {
+          const addLedgerId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO ledger_entry (id, shop_id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'CREDIT_SALE', $6, to_timestamp($7 / 1000.0))`,
+            [addLedgerId, shopId, newCreditCust, userId, se.total_paise, se.sale_id, se.edited_at],
+          );
+          await appendChangeLog(client, shopId, 'ledger_entry', addLedgerId, op.opId);
+          await updateCustomerBalanceProjection(client, shopId, newCreditCust, se.total_paise, op.opId);
+        }
+      }
+
+      // 3. Update sale in place (preserving bill_no, created_by, sold_at) & replace items
+      await client.query(
+        `UPDATE sale SET customer_id = $3, payment = $4, total_paise = $5 WHERE shop_id = $1 AND id = $2`,
+        [shopId, se.sale_id, se.customer_id ?? null, se.payment, se.total_paise],
+      );
+      await appendChangeLog(client, shopId, 'sale', se.sale_id, op.opId);
+
+      await client.query('DELETE FROM sale_item WHERE shop_id = $1 AND sale_id = $2', [shopId, se.sale_id]);
+      for (const item of se.items) {
+        await client.query(
+          `INSERT INTO sale_item (id, shop_id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [item.id, shopId, se.sale_id, item.product_id, item.qty_milli, item.unit_price_paise, item.line_total_paise],
+        );
+        await appendChangeLog(client, shopId, 'sale_item', item.id, op.opId);
+      }
+
+      // 4. Mark Edited & Verified when edited by owner/verifier
+      if (se.mark_verified || existingSale.created_by !== userId) {
+        const reviewId = se.review_id ?? crypto.randomUUID();
+        await client.query(
+          `INSERT INTO sale_review (id, shop_id, sale_id, decision, reviewed_by, reviewed_at, note)
+           VALUES ($1, $2, $3, 'VERIFIED', $4, to_timestamp($5 / 1000.0), 'Edited & Verified')
+           ON CONFLICT (id) DO UPDATE
+           SET decision = EXCLUDED.decision, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at, note = EXCLUDED.note`,
+          [reviewId, shopId, se.sale_id, userId, se.edited_at],
+        );
+        await appendChangeLog(client, shopId, 'sale_review', reviewId, op.opId);
+      }
+
+      return { opId: op.opId, status: SYNC_STATUS.APPLIED };
+    }
+
     case OP_TYPES.STOCK_REVIEW: {
       const sr = op.payload;
       await client.query(

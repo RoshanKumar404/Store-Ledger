@@ -15,8 +15,8 @@ import type {
   SalesSummaryRow,
   DailySalesDataPoint,
 } from './interfaces/sale.interface';
-import { calculateLineTotal, calculateSaleTotal } from '@kirana/shared';
-import type { CreateSalePayload } from '@kirana/shared';
+import { calculateLineTotal, calculateSaleTotal, OP_TYPES } from '@kirana/shared';
+import type { CreateSalePayload, SaleEditPayload } from '@kirana/shared';
 import { generateUuid } from '../utils/id-generator';
 
 /**
@@ -258,7 +258,14 @@ export class SaleRepository implements ISaleRepository {
 
   async getFrequentProductIds(limit: number = 8): Promise<string[]> {
     const rows = await this.driver.getAllAsync<{ product_id: string }>(
-      `SELECT product_id, COUNT(*) as freq FROM sale_item GROUP BY product_id ORDER BY freq DESC LIMIT ?;`,
+      `SELECT i.product_id
+       FROM sale_item i
+       JOIN sale s ON s.id = i.sale_id
+       LEFT JOIN sale_review r ON r.sale_id = s.id
+       WHERE COALESCE(r.decision, '') != 'VOIDED'
+       GROUP BY i.product_id
+       ORDER BY MAX(s.sold_at) DESC
+       LIMIT ?;`,
       [limit],
     );
     return rows.map((r) => r.product_id);
@@ -280,7 +287,10 @@ export class SaleRepository implements ISaleRepository {
         COALESCE(SUM(CASE WHEN payment = 'UPI' THEN total_paise ELSE 0 END), 0) AS upi_paise,
         COALESCE(SUM(CASE WHEN payment = 'CREDIT' THEN total_paise ELSE 0 END), 0) AS credit_paise
       FROM sale
-      WHERE sold_at >= ? AND sold_at <= ?;
+      WHERE sold_at >= ? AND sold_at <= ?
+        AND NOT EXISTS (
+          SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VOIDED'
+        );
       `,
       [startMs, endMs],
     );
@@ -307,6 +317,9 @@ export class SaleRepository implements ISaleRepository {
         COUNT(*) AS sales_count
       FROM sale
       WHERE sold_at >= ? AND sold_at <= ?
+        AND NOT EXISTS (
+          SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VOIDED'
+        )
       GROUP BY day_str
       ORDER BY day_str ASC;
       `,
@@ -333,11 +346,11 @@ export class SaleRepository implements ISaleRepository {
     const params: unknown[] = [];
 
     if (filter.createdBy) {
-      clauses.push('s.created_by = ?');
+      clauses.push("s.created_by = ? AND COALESCE(r.note, '') != 'Edited & Verified'");
       params.push(filter.createdBy);
     }
     if (filter.excludeCreatedBy) {
-      clauses.push('s.created_by != ?');
+      clauses.push("(s.created_by != ? OR r.note = 'Edited & Verified')");
       params.push(filter.excludeCreatedBy);
     }
     if (filter.customerId) {
@@ -597,8 +610,9 @@ export class SaleRepository implements ISaleRepository {
   }
 
   /**
-   * Edit an existing non-voided bill by atomically voiding the original bill
-   * (restoring its stock/ledger) and creating a replacement bill with updated items/payment/customer.
+   * Edit an existing unverified bill in place using a single idempotent SALE_EDIT op.
+   * Preserves the original sale ID, bill_no, and salesman created_by, adjusts stock & credit deltas,
+   * and marks the bill Edited & Verified when edited by an owner/verifier.
    */
   async editSale(input: EditSaleInput): Promise<CheckoutResult> {
     if (!input.items || input.items.length === 0) {
@@ -609,9 +623,9 @@ export class SaleRepository implements ISaleRepository {
     }
 
     const now = Date.now();
-    const newSaleId = generateUuid();
-    const newOpId = generateUuid();
-    const voidOpId = generateUuid();
+    const opId = generateUuid();
+    const reviewId = generateUuid();
+    const editedBy = input.editedBy || 'owner';
 
     const processedItems = input.items.map((item) => {
       const lineTotalPaise = calculateLineTotal(item.qtyMilli, item.unitPricePaise);
@@ -625,54 +639,18 @@ export class SaleRepository implements ISaleRepository {
     });
 
     const totalPaise = calculateSaleTotal(processedItems);
-
-    const stockMovements = processedItems.map((item) => ({
-      id: generateUuid(),
-      product_id: item.productId,
-      delta_milli: -item.qtyMilli,
-      reason: 'SALE' as const,
-      ref_id: newSaleId,
-      at: now,
-    }));
-
-    const ledgerEntry =
-      input.payment === 'CREDIT' && input.customerId
-        ? {
-            id: generateUuid(),
-            customer_id: input.customerId,
-            delta_paise: totalPaise,
-            reason: 'CREDIT_SALE' as const,
-            ref_id: newSaleId,
-            at: now,
-          }
-        : null;
-
-    const createPayload: CreateSalePayload = {
-      sale: {
-        id: newSaleId,
-        customer_id: input.customerId ?? null,
-        total_paise: totalPaise,
-        payment: input.payment,
-        sold_at: now,
-      },
-      items: processedItems.map((i) => ({
-        id: i.id,
-        sale_id: newSaleId,
-        product_id: i.productId,
-        qty_milli: i.qtyMilli,
-        unit_price_paise: i.unitPricePaise,
-        line_total_paise: i.lineTotalPaise,
-      })),
-      movements: stockMovements,
-      ledger_entry: ledgerEntry,
-    };
-
-    const editedBy = input.editedBy || 'owner';
-    let allocatedBillNo = '';
+    let existingBillNo = '';
 
     await this.driver.withExclusiveTransaction(async (tx) => {
-      const oldSale = await tx.getFirstAsync<{ id: string }>(
-        `SELECT id FROM sale WHERE id = ?;`,
+      const oldSale = await tx.getFirstAsync<{
+        id: string;
+        bill_no: string | null;
+        customer_id: string | null;
+        payment: 'CASH' | 'UPI' | 'CREDIT';
+        total_paise: number;
+        created_by: string;
+      }>(
+        `SELECT id, bill_no, customer_id, payment, total_paise, created_by FROM sale WHERE id = ?;`,
         [input.saleId],
       );
       if (!oldSale) {
@@ -687,152 +665,162 @@ export class SaleRepository implements ISaleRepository {
         throw new Error('Only unverified bills can be edited');
       }
 
-      // Allocate bill_no for the replacement bill
-      const dcRow = await tx.getFirstAsync<{ value: string }>(
-        `SELECT value FROM sync_state WHERE key = 'device_code';`,
-      );
-      const deviceCode = dcRow?.value && /^D[0-9]{1,2}$/.test(dcRow.value) ? dcRow.value : 'D1';
-      const seqRow = await tx.getFirstAsync<{ value: string }>(
-        `SELECT value FROM sync_state WHERE key = 'bill_seq';`,
-      );
-      const nextSeq = (parseInt(seqRow?.value ?? '0', 10) || 0) + 1;
-      allocatedBillNo = `${deviceCode}-${String(nextSeq).padStart(6, '0')}`;
-      await tx.runAsync(
-        `INSERT INTO sync_state (key, value) VALUES ('bill_seq', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
-        [String(nextSeq)],
-      );
-      createPayload.sale.bill_no = allocatedBillNo;
+      const billOwnerId = oldSale.created_by || editedBy;
+      const isOwnerEditingStaffBill = editedBy !== billOwnerId;
+      existingBillNo = oldSale.bill_no || `#${oldSale.id.slice(0, 8).toUpperCase()}`;
 
-      // 1. Void original bill and restore its stock locally
-      const voidNote = `Edited - replaced by ${allocatedBillNo}`;
-      await tx.runAsync(
-        `INSERT INTO sale_review (sale_id, decision, reviewed_by, reviewed_at, note)
-         VALUES (?, 'VOIDED', ?, ?, ?)
-         ON CONFLICT(sale_id) DO UPDATE SET
-           decision = 'VOIDED',
-           reviewed_by = excluded.reviewed_by,
-           reviewed_at = excluded.reviewed_at,
-           note = excluded.note;`,
-        [input.saleId, editedBy, now, voidNote],
-      );
-
+      // 1. Compute per-product stock delta (oldQty - newQty) and validate non-negative stock
       const oldItems = await tx.getAllAsync<{ product_id: string; qty_milli: number }>(
         `SELECT product_id, qty_milli FROM sale_item WHERE sale_id = ?;`,
         [input.saleId],
       );
+      const oldQtyByProd = new Map<string, number>();
       for (const oldItem of oldItems) {
-        await tx.runAsync(
-          `INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
-           VALUES (?, ?, ?, ?, 'VOID', ?, ?);`,
-          [generateUuid(), oldItem.product_id, editedBy, oldItem.qty_milli, input.saleId, now],
-        );
-        await tx.runAsync(
-          `UPDATE stock_level SET stock_milli = stock_milli + ?, updated_at = ? WHERE product_id = ?;`,
-          [oldItem.qty_milli, now, oldItem.product_id],
-        ).catch(() => {});
+        oldQtyByProd.set(oldItem.product_id, (oldQtyByProd.get(oldItem.product_id) ?? 0) + oldItem.qty_milli);
       }
-
-      const voidPayload = {
-        id: generateUuid(),
-        sale_id: input.saleId,
-        decision: 'VOIDED',
-        note: voidNote,
-        reviewed_at: now,
-      };
-      await tx.runAsync(
-        `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
-         VALUES (?, 'SALE_REVIEW', ?, 'PENDING', 0, 0);`,
-        [voidOpId, JSON.stringify(voidPayload)],
-      );
-
-      // 2. Validate stock for replacement bill
-      const qtyByProduct = new Map<string, number>();
+      const newQtyByProd = new Map<string, number>();
       for (const item of processedItems) {
-        qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.qtyMilli);
+        newQtyByProd.set(item.productId, (newQtyByProd.get(item.productId) ?? 0) + item.qtyMilli);
       }
-      for (const [productId, requiredQty] of qtyByProduct.entries()) {
-        const prodRow = await tx.getFirstAsync<{ name: string }>(
-          `SELECT name FROM product WHERE id = ?;`,
-          [productId],
-        );
-        const levelRow = await tx
-          .getFirstAsync<{ stock_milli: number }>(
-            `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
-            [productId],
-          )
-          .catch(() => null);
-        let available = levelRow?.stock_milli;
-        if (available === undefined || available === null) {
-          const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
-            `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
+
+      const allProdIds = new Set([...oldQtyByProd.keys(), ...newQtyByProd.keys()]);
+      for (const productId of allProdIds) {
+        const oldQty = oldQtyByProd.get(productId) ?? 0;
+        const newQty = newQtyByProd.get(productId) ?? 0;
+        const diffMilli = oldQty - newQty; // negative if selling more, positive if returning stock
+        if (diffMilli < 0) {
+          const prodRow = await tx.getFirstAsync<{ name: string }>(
+            `SELECT name FROM product WHERE id = ?;`,
             [productId],
           );
-          available = sumRow?.stock_milli ?? 0;
+          const levelRow = await tx
+            .getFirstAsync<{ stock_milli: number }>(
+              `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
+              [productId],
+            )
+            .catch(() => null);
+          let available = levelRow?.stock_milli;
+          if (available === undefined || available === null) {
+            const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
+              `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
+              [productId],
+            );
+            available = sumRow?.stock_milli ?? 0;
+          }
+          if (available + diffMilli < 0) {
+            const availFormatted = Number(((available + oldQty) / 1000).toFixed(3)).toString();
+            throw new Error(
+              `Insufficient stock for ${prodRow?.name || 'item'} (${availFormatted} available). Stock cannot go negative.`,
+            );
+          }
         }
-        if (available < requiredQty) {
-          const availFormatted = Number((available / 1000).toFixed(3)).toString();
-          throw new Error(
-            `Insufficient stock for ${prodRow?.name || 'item'} (${availFormatted} available). Stock cannot go negative.`,
+      }
+
+      // 2. Apply stock adjustments only for changed quantities
+      for (const productId of allProdIds) {
+        const diffMilli = (oldQtyByProd.get(productId) ?? 0) - (newQtyByProd.get(productId) ?? 0);
+        if (diffMilli !== 0) {
+          await tx.runAsync(
+            `INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
+             VALUES (?, ?, ?, ?, 'ADJUSTMENT', ?, ?);`,
+            [generateUuid(), productId, editedBy, diffMilli, input.saleId, now],
+          );
+          await tx.runAsync(
+            `UPDATE stock_level SET stock_milli = stock_milli + ?, updated_at = ? WHERE product_id = ?;`,
+            [diffMilli, now, productId],
+          ).catch(() => {});
+        }
+      }
+
+      // 3. Apply credit ledger adjustment if needed
+      const oldCreditCust = oldSale.payment === 'CREDIT' ? oldSale.customer_id : null;
+      const newCreditCust = input.payment === 'CREDIT' ? (input.customerId ?? null) : null;
+      if (oldCreditCust && oldCreditCust === newCreditCust) {
+        const netDelta = totalPaise - oldSale.total_paise;
+        if (netDelta !== 0) {
+          await tx.runAsync(
+            `INSERT INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES (?, ?, ?, ?, 'ADJUSTMENT', ?, ?);`,
+            [generateUuid(), newCreditCust, editedBy, netDelta, input.saleId, now],
+          );
+        }
+      } else {
+        if (oldCreditCust && oldSale.total_paise !== 0) {
+          await tx.runAsync(
+            `INSERT INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES (?, ?, ?, ?, 'ADJUSTMENT', ?, ?);`,
+            [generateUuid(), oldCreditCust, editedBy, -oldSale.total_paise, input.saleId, now],
+          );
+        }
+        if (newCreditCust && totalPaise !== 0) {
+          await tx.runAsync(
+            `INSERT INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
+             VALUES (?, ?, ?, ?, 'CREDIT_SALE', ?, ?);`,
+            [generateUuid(), newCreditCust, editedBy, totalPaise, input.saleId, now],
           );
         }
       }
 
-      // 3. Insert replacement sale, items, movements, ledger, and outbox
+      // 4. Update sale row in place & replace sale_item rows
       await tx.runAsync(
-        `INSERT INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?);`,
-        [newSaleId, allocatedBillNo, input.customerId ?? null, editedBy, totalPaise, input.payment, now],
+        `UPDATE sale SET customer_id = ?, payment = ?, total_paise = ? WHERE id = ?;`,
+        [input.customerId ?? null, input.payment, totalPaise, input.saleId],
       );
 
+      await tx.runAsync(`DELETE FROM sale_item WHERE sale_id = ?;`, [input.saleId]);
       for (const item of processedItems) {
         await tx.runAsync(
           `INSERT INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
            VALUES (?, ?, ?, ?, ?, ?);`,
-          [item.id, newSaleId, item.productId, item.qtyMilli, item.unitPricePaise, item.lineTotalPaise],
+          [item.id, input.saleId, item.productId, item.qtyMilli, item.unitPricePaise, item.lineTotalPaise],
         );
       }
 
-      for (const sm of stockMovements) {
+      // 5. Mark Edited & Verified if edited by owner/verifier
+      if (isOwnerEditingStaffBill) {
         await tx.runAsync(
-          `INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?);`,
-          [sm.id, sm.product_id, editedBy, sm.delta_milli, sm.reason, sm.ref_id, sm.at],
+          `INSERT INTO sale_review (sale_id, decision, reviewed_by, reviewed_at, note)
+           VALUES (?, 'VERIFIED', ?, ?, 'Edited & Verified')
+           ON CONFLICT(sale_id) DO UPDATE SET
+             decision = 'VERIFIED',
+             reviewed_by = excluded.reviewed_by,
+             reviewed_at = excluded.reviewed_at,
+             note = excluded.note;`,
+          [input.saleId, editedBy, now],
         );
-        await tx.runAsync(
-          `UPDATE stock_level SET stock_milli = stock_milli + ?, updated_at = ? WHERE product_id = ?;`,
-          [sm.delta_milli, now, sm.product_id],
-        ).catch(() => {});
       }
 
-      if (ledgerEntry) {
-        await tx.runAsync(
-          `INSERT INTO ledger_entry (id, customer_id, created_by, delta_paise, reason, ref_id, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?);`,
-          [
-            ledgerEntry.id,
-            ledgerEntry.customer_id,
-            editedBy,
-            ledgerEntry.delta_paise,
-            ledgerEntry.reason,
-            ledgerEntry.ref_id,
-            ledgerEntry.at,
-          ],
-        );
-      }
+      // 6. Enqueue single idempotent SALE_EDIT op
+      const editPayload: SaleEditPayload = {
+        sale_id: input.saleId,
+        customer_id: input.customerId ?? null,
+        payment: input.payment,
+        total_paise: totalPaise,
+        edited_at: now,
+        items: processedItems.map((i) => ({
+          id: i.id,
+          sale_id: input.saleId,
+          product_id: i.productId,
+          qty_milli: i.qtyMilli,
+          unit_price_paise: i.unitPricePaise,
+          line_total_paise: i.lineTotalPaise,
+        })),
+        review_id: isOwnerEditingStaffBill ? reviewId : undefined,
+        mark_verified: isOwnerEditingStaffBill,
+      };
 
       await tx.runAsync(
         `INSERT INTO outbox (op_id, type, payload, state, attempts, next_retry_at)
-         VALUES (?, 'CREATE_SALE', ?, 'PENDING', 0, 0);`,
-        [newOpId, JSON.stringify(createPayload)],
+         VALUES (?, ?, ?, 'PENDING', 0, 0);`,
+        [opId, OP_TYPES.SALE_EDIT, JSON.stringify(editPayload)],
       );
     });
 
     return {
-      saleId: newSaleId,
-      billNo: allocatedBillNo,
+      saleId: input.saleId,
+      billNo: existingBillNo,
       totalPaise,
-      opId: newOpId,
+      opId,
       itemsCount: processedItems.length,
     };
   }

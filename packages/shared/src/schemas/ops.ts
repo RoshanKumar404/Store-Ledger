@@ -409,6 +409,21 @@ export const SaleReviewPayloadSchema = z
 
 export type SaleReviewPayload = z.infer<typeof SaleReviewPayloadSchema>;
 
+export const SaleEditPayloadSchema = z
+  .object({
+    sale_id: z.string().uuid(),
+    customer_id: z.string().uuid().nullable().optional(),
+    payment: z.enum(PAYMENT_MODES),
+    total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+    edited_at: z.number().int(),
+    items: z.array(SaleItemSchema).min(1, 'Edited sale must contain at least one item'),
+    review_id: z.string().uuid().optional(),
+    mark_verified: z.boolean().optional(),
+  })
+  .strict();
+
+export type SaleEditPayload = z.infer<typeof SaleEditPayloadSchema>;
+
 export const StockReviewPayloadSchema = z
   .object({
     movement_id: z.string().uuid(),

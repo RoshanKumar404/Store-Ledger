@@ -36,15 +36,18 @@ function StatusChip({
   decision,
   flagCount,
   isOwnerSelfBill,
+  reviewNote,
 }: {
   decision: string | null;
   flagCount: number;
   isOwnerSelfBill?: boolean;
+  reviewNote?: string | null;
 }) {
   if (decision === 'VERIFIED') {
+    const label = reviewNote === 'Edited & Verified' ? 'Edited & Verified' : 'Verified';
     return (
       <View style={[styles.chip, styles.chipVerified]}>
-        <Text style={[styles.chipText, styles.chipTextVerified]}>Verified</Text>
+        <Text style={[styles.chipText, styles.chipTextVerified]}>{label}</Text>
       </View>
     );
   }
@@ -115,7 +118,12 @@ const BillRowCard = memo(function BillRowCard({
       </View>
       <View style={styles.billBottomRow}>
         <Text style={styles.dateText}>{formatDateTimeIst(item.sold_at)}</Text>
-        <StatusChip decision={item.decision} flagCount={item.flag_count} isOwnerSelfBill={isOwnerSelfBill} />
+        <StatusChip
+          decision={item.decision}
+          flagCount={item.flag_count}
+          isOwnerSelfBill={isOwnerSelfBill}
+          reviewNote={item.review_note}
+        />
       </View>
       {item.decision === 'VOIDED' && item.review_note ? (
         <View style={styles.noteBox}>
@@ -398,7 +406,8 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
             sections={sections}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => {
-              const isOwnerSelf = canVerifySales && item.created_by === user?.id;
+              const isOwnerSelf =
+                canVerifySales && item.created_by === user?.id && item.review_note !== 'Edited & Verified';
               const canVerifyItem =
                 canVerifySales && !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
               const canEditItem =

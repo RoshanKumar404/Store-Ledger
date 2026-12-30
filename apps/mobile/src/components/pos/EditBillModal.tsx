@@ -21,6 +21,7 @@ import {
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { useSessionStore } from '../../store/session.store';
+import { useCan } from '../../hooks/useCan';
 import { runSyncCycle } from '../../services/sync.service';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 import type { CustomerWithBalance } from '../../db/repositories/interfaces/customer.interface';
@@ -55,6 +56,7 @@ function parsePaise(text: string): number {
 
 export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillModalProps) {
   const user = useSessionStore((state) => state.user);
+  const canEditPrice = useCan('verify_sales');
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -436,16 +438,22 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
 
                       <View style={styles.priceBox}>
                         <Text style={styles.rupeePrefix}>₹</Text>
-                        <TextInput
-                          style={styles.priceInput}
-                          keyboardType="decimal-pad"
-                          value={item.priceText}
-                          onChangeText={(val) =>
-                            setItems((prev) =>
-                              prev.map((x) => (x.key === item.key ? { ...x, priceText: val } : x)),
-                            )
-                          }
-                        />
+                        {canEditPrice ? (
+                          <TextInput
+                            style={styles.priceInput}
+                            keyboardType="decimal-pad"
+                            value={item.priceText}
+                            onChangeText={(val) =>
+                              setItems((prev) =>
+                                prev.map((x) => (x.key === item.key ? { ...x, priceText: val } : x)),
+                              )
+                            }
+                          />
+                        ) : (
+                          <Text style={[styles.priceInput, { color: theme.colors.text.secondary }]}>
+                            {item.priceText}
+                          </Text>
+                        )}
                       </View>
 
                       <Text style={styles.lineTotalText}>{formatMoney(lineTotal)}</Text>

@@ -23,6 +23,7 @@ import {
   PurchaseCreatePayloadSchema,
   SupplierPaymentPayloadSchema,
   SaleReviewPayloadSchema,
+  SaleEditPayloadSchema,
   StockReviewPayloadSchema,
   CashClosePayloadSchema,
   ExportLogPayloadSchema,
@@ -167,6 +168,13 @@ export const PushOpSchema = z.discriminatedUnion('type', [
       opId: z.string().uuid(),
       type: z.literal(OP_TYPES.SALE_REVIEW),
       payload: SaleReviewPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.SALE_EDIT),
+      payload: SaleEditPayloadSchema,
     })
     .strict(),
   z

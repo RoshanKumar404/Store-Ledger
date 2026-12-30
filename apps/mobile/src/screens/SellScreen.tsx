@@ -84,6 +84,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
 
   const user = useSessionStore((state) => state.user);
   const canSellCredit = useCan('sell_credit');
+  const canEditPrice = useCan('verify_sales');
   const maxDiscountPct = user?.permissions?.discount_max_pct ?? 0;
 
   const [frequentProducts, setFrequentProducts] = useState<ProductWithStock[]>([]);
@@ -808,6 +809,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                     onUpdatePrice={updateItemPrice}
                     onRemove={removeItem}
                     onEditWeight={handleOpenWeightModal}
+                    canEditPrice={canEditPrice}
                   />
                 ))
               )}

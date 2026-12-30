@@ -223,8 +223,13 @@ export class AppDatabase {
 
           case 'sale':
             await tx.runAsync(
-              `INSERT OR IGNORE INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?);`,
+              `INSERT INTO sale (id, bill_no, customer_id, created_by, total_paise, payment, sold_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 bill_no = COALESCE(excluded.bill_no, sale.bill_no),
+                 customer_id = excluded.customer_id,
+                 total_paise = excluded.total_paise,
+                 payment = excluded.payment;`,
               [
                 String(r.id),
                 r.bill_no ? String(r.bill_no) : null,
@@ -235,6 +240,7 @@ export class AppDatabase {
                 toEpochMs(r.sold_at),
               ],
             );
+            await tx.runAsync(`DELETE FROM sale_item WHERE sale_id = ?;`, [String(r.id)]);
             break;
 
           case 'sale_item':
