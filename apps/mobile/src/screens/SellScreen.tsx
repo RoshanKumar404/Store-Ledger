@@ -85,6 +85,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
     updateItemPrice,
     incrementQty,
     decrementQty,
+    switchItemUnit,
     removeItem,
     clearCart,
     baseQtyForProduct,
@@ -211,6 +212,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
 
   const handleSelectProduct = useCallback(
     (product: ProductWithStock, pickedUnit?: UnitOption) => {
+      // TODO: decide: warn-and-confirm instead of block
       if (product.stock_milli <= 0) {
         Alert.alert('Out of Stock', `${product.name} has 0 stock. Stock cannot go negative.`);
         return;
@@ -241,6 +243,42 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
       addItem(product, 1000, unit);
     },
     [addItem, baseQtyForProduct, lastUsedUnitByProduct],
+  );
+
+  const unitsForCartProduct = useCallback(
+    (productId: string): UnitOption[] | undefined => {
+      const prod =
+        frequentProducts.find((p) => p.id === productId) ??
+        searchResults.find((p) => p.id === productId);
+      if (!prod) return undefined;
+      return unitsFor(prod);
+    },
+    [frequentProducts, searchResults],
+  );
+
+  const handleSwitchCartUnit = useCallback(
+    (item: CartItem, nextUnit: UnitOption) => {
+      let nextBase: number;
+      try {
+        nextBase = toBaseMilli(item.qtyMilli, nextUnit.factorMilli, item.baseUnit);
+      } catch {
+        Alert.alert('Invalid Quantity', `Cannot convert ${item.qtyMilli / 1000} ${nextUnit.name} to whole ${item.baseUnit}.`);
+        return;
+      }
+      const otherLinesBase = baseQtyForProduct(item.productId) - item.baseQtyMilli;
+      if (otherLinesBase + nextBase > item.stockMilli) {
+        const prod =
+          frequentProducts.find((p) => p.id === item.productId) ??
+          searchResults.find((p) => p.id === item.productId);
+        const availText = prod
+          ? formatMixedStock(prod.stock_milli, prod.unit, prod.units ?? [])
+          : `${Number((item.stockMilli / 1000).toFixed(3))} ${item.baseUnit}`;
+        Alert.alert('Insufficient Stock', `Only ${availText} of ${item.name} available.`);
+        return;
+      }
+      switchItemUnit(item.key, nextUnit);
+    },
+    [baseQtyForProduct, frequentProducts, searchResults, switchItemUnit],
   );
 
   const handleClearCartPrompt = useCallback(() => {
@@ -425,6 +463,13 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
       baseQtyMilli = toBaseMilli(qtyMilli, selectedFormUnit.factorMilli);
     } catch {
       Alert.alert('Invalid Fraction', 'Quantity cannot produce a fractional base unit.');
+      return;
+    }
+    if (
+      ['pc', 'pkt', 'box', 'bottle'].includes(selectedFormProduct.unit) &&
+      baseQtyMilli % 1000 !== 0
+    ) {
+      Alert.alert('Invalid Quantity', `Quantity must resolve to a whole ${selectedFormProduct.unit} count.`);
       return;
     }
 
@@ -863,6 +908,8 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                   onUpdatePrice={updateItemPrice}
                   onRemove={removeItem}
                   onEditWeight={handleOpenWeightModal}
+                  availableUnits={unitsForCartProduct(item.productId)}
+                  onSwitchUnit={handleSwitchCartUnit}
                   canEditPrice={canEditPrice}
                 />
               ))}
@@ -1086,6 +1133,8 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                     onUpdatePrice={updateItemPrice}
                     onRemove={removeItem}
                     onEditWeight={handleOpenWeightModal}
+                    availableUnits={unitsForCartProduct(item.productId)}
+                    onSwitchUnit={handleSwitchCartUnit}
                     canEditPrice={canEditPrice}
                   />
                 ))

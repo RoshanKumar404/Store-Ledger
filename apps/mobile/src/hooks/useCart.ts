@@ -33,6 +33,7 @@ export interface UseCartResult {
   updateItemPrice: (keyOrProductId: string, newUnitPricePaise: number) => void;
   incrementQty: (keyOrProductId: string, stepMilli?: number) => void;
   decrementQty: (keyOrProductId: string, stepMilli?: number) => void;
+  switchItemUnit: (key: string, nextUnit: UnitOption) => void;
   removeItem: (keyOrProductId: string) => void;
   clearCart: () => void;
   baseQtyForProduct: (productId: string) => number;
@@ -190,6 +191,48 @@ export function useCart(): UseCartResult {
     });
   }, []);
 
+  const switchItemUnit = useCallback((key: string, nextUnit: UnitOption) => {
+    setItems((prev) => {
+      const current = prev.find((i) => i.key === key);
+      if (!current) return prev;
+      const nextKey = `${current.productId}:${nextUnit.id ?? 'base'}`;
+      if (nextKey === current.key) return prev;
+
+      const existingTargetIdx = prev.findIndex((i) => i.key === nextKey);
+      if (existingTargetIdx >= 0) {
+        const target = prev[existingTargetIdx]!;
+        const mergedQty = target.qtyMilli + current.qtyMilli;
+        const mergedBase = toBaseMilli(mergedQty, target.unitFactorMilli, target.baseUnit);
+        const mergedTotal = calculateLineTotal(mergedQty, target.unitPricePaise);
+        return prev
+          .filter((i) => i.key !== key)
+          .map((i) =>
+            i.key === nextKey
+              ? { ...i, qtyMilli: mergedQty, baseQtyMilli: mergedBase, lineTotalPaise: mergedTotal }
+              : i,
+          );
+      }
+
+      const nextBase = toBaseMilli(current.qtyMilli, nextUnit.factorMilli, current.baseUnit);
+      const nextTotal = calculateLineTotal(current.qtyMilli, nextUnit.pricePaise);
+      return prev.map((i) =>
+        i.key === key
+          ? {
+              ...i,
+              key: nextKey,
+              unitId: nextUnit.id,
+              unitName: nextUnit.name,
+              unit: nextUnit.name,
+              unitFactorMilli: nextUnit.factorMilli,
+              unitPricePaise: nextUnit.pricePaise,
+              baseQtyMilli: nextBase,
+              lineTotalPaise: nextTotal,
+            }
+          : i,
+      );
+    });
+  }, []);
+
   const removeItem = useCallback((keyOrProductId: string) => {
     setItems((prev) => prev.filter((i) => !matchesItem(i, keyOrProductId)));
   }, []);
@@ -218,6 +261,7 @@ export function useCart(): UseCartResult {
     updateItemPrice,
     incrementQty,
     decrementQty,
+    switchItemUnit,
     removeItem,
     clearCart,
     baseQtyForProduct,

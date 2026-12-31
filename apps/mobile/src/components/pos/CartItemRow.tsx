@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, TextInput } from 'react-native';
+import { parseQtyToMilli, toBaseMilli, type UnitOption } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
 import type { CartItem } from '../../hooks/useCart';
 
@@ -11,13 +12,12 @@ interface CartItemRowProps {
   onUpdatePrice: (productId: string, newPricePaise: number) => void;
   onRemove: (productId: string) => void;
   onEditWeight?: (item: CartItem) => void;
+  availableUnits?: UnitOption[];
+  onSwitchUnit?: (item: CartItem, nextUnit: UnitOption) => void;
   canEditPrice?: boolean;
 }
 
-function formatQtyInput(qtyMilli: number, unit: string): string {
-  if (['pc', 'pkt', 'box', 'bottle'].includes(unit)) {
-    return String(Math.round(qtyMilli / 1000));
-  }
+function formatQtyInput(qtyMilli: number): string {
   const qty = qtyMilli / 1000;
   return qty % 1 === 0 ? qty.toFixed(0) : Number(qty.toFixed(3)).toString();
 }
@@ -35,12 +35,14 @@ export const CartItemRow = React.memo(function CartItemRow({
   onUpdatePrice,
   onRemove,
   onEditWeight,
+  availableUnits,
+  onSwitchUnit,
   canEditPrice = true,
 }: CartItemRowProps) {
   const lineTotalRupees = (item.lineTotalPaise / 100).toFixed(2);
   const isFractionalUnit = item.unit === 'kg' || item.unit === 'l';
 
-  const [qtyText, setQtyText] = useState(() => formatQtyInput(item.qtyMilli, item.unit));
+  const [qtyText, setQtyText] = useState(() => formatQtyInput(item.qtyMilli));
   const [isEditingQty, setIsEditingQty] = useState(false);
 
   const [priceText, setPriceText] = useState(() => formatPriceInput(item.unitPricePaise));
@@ -48,7 +50,7 @@ export const CartItemRow = React.memo(function CartItemRow({
 
   useEffect(() => {
     if (!isEditingQty) {
-      setQtyText(formatQtyInput(item.qtyMilli, item.unit));
+      setQtyText(formatQtyInput(item.qtyMilli));
     }
   }, [item.qtyMilli, item.unit, isEditingQty]);
 
@@ -61,19 +63,20 @@ export const CartItemRow = React.memo(function CartItemRow({
   const handleQtyChange = (val: string) => {
     const cleaned = val.replace(/[^0-9.]/g, '');
     setQtyText(cleaned);
-    const parsed = parseFloat(cleaned);
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      const nextMilli =
-        item.unit === 'pc' ? Math.round(parsed) * 1000 : Math.round(parsed * 1000);
-      if (nextMilli > 0) {
-        onUpdateQty(item.key, nextMilli);
-      }
+    try {
+      const nextMilli = parseQtyToMilli(cleaned);
+      const baseMilli = toBaseMilli(nextMilli, item.unitFactorMilli);
+      const discreteBaseUnits = ['pc', 'pkt', 'box', 'bottle'].includes(item.baseUnit);
+      if (discreteBaseUnits && baseMilli % 1000 !== 0) return;
+      onUpdateQty(item.key, nextMilli);
+    } catch {
+      // Keep in-progress text visible; invalid values are discarded on blur.
     }
   };
 
   const handleQtyBlur = () => {
     setIsEditingQty(false);
-    setQtyText(formatQtyInput(item.qtyMilli, item.unit));
+    setQtyText(formatQtyInput(item.qtyMilli));
   };
 
   const handlePriceChange = (val: string) => {
@@ -98,9 +101,23 @@ export const CartItemRow = React.memo(function CartItemRow({
           <Text style={styles.productName} numberOfLines={1}>
             {item.name}
           </Text>
-          <View style={styles.unitBadge}>
-            <Text style={styles.unitBadgeText}>{item.unit.toUpperCase()}</Text>
-          </View>
+          {availableUnits && availableUnits.length > 1 && onSwitchUnit ? (
+            <TouchableOpacity
+              style={styles.unitBadge}
+              onPress={() => {
+                const idx = availableUnits.findIndex((u) => u.id === item.unitId);
+                const next = availableUnits[(idx + 1) % availableUnits.length]!;
+                onSwitchUnit(item, next);
+              }}
+              accessibilityLabel={`Switch unit for ${item.name}`}
+            >
+              <Text style={styles.unitBadgeText}>{item.unit.toUpperCase()} ▾</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.unitBadge}>
+              <Text style={styles.unitBadgeText}>{item.unit.toUpperCase()}</Text>
+            </View>
+          )}
           {item.unitFactorMilli !== 1000 ? (
             <Text style={{ fontSize: 11, color: theme.colors.text.muted, marginLeft: 6 }}>
               = {Number((item.baseQtyMilli / 1000).toFixed(3))} {item.baseUnit}
