@@ -154,24 +154,39 @@ export class SaleRepository implements ISaleRepository {
         qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.baseQtyMilli);
       }
       for (const [productId, requiredQty] of qtyByProduct.entries()) {
-        const prodRow = await tx.getFirstAsync<{ name: string }>(
-          `SELECT name FROM product WHERE id = ?;`,
+        const prodRow = await tx.getFirstAsync<{ name: string; unit: string }>(
+          `SELECT name, unit FROM product WHERE id = ?;`,
           [productId],
         );
-        const levelRow = await tx
-          .getFirstAsync<{ stock_milli: number }>(
-            `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
-            [productId],
-          )
-          .catch(() => null);
-        let available = levelRow?.stock_milli;
-        if (available === undefined || available === null) {
-          const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
-            `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
-            [productId],
-          );
-          available = sumRow?.stock_milli ?? 0;
+        if (
+          prodRow &&
+          ['pc', 'pkt', 'box', 'bottle'].includes(prodRow.unit) &&
+          requiredQty % 1000 !== 0
+        ) {
+          throw new Error(`Quantity for ${prodRow.name} must be a whole ${prodRow.unit} count.`);
         }
+        const stockRow = await tx.getFirstAsync<{ stock_milli: number }>(
+          `SELECT
+             CASE
+               WHEN sl.product_id IS NOT NULL THEN
+                 sl.stock_milli + COALESCE(
+                   SUM(CASE WHEN m.at > sl.updated_at THEN m.delta_milli ELSE 0 END),
+                   0
+                 )
+               ELSE COALESCE(SUM(m.delta_milli), 0)
+             END AS stock_milli
+           FROM product p
+           LEFT JOIN stock_level sl ON sl.product_id = p.id
+           LEFT JOIN stock_movement m ON m.product_id = p.id
+             AND NOT EXISTS (
+               SELECT 1 FROM movement_review r
+               WHERE r.movement_id = m.id AND r.decision = 'REJECTED'
+             )
+           WHERE p.id = ?
+           GROUP BY p.id, sl.product_id, sl.stock_milli, sl.updated_at;`,
+          [productId],
+        );
+        const available = stockRow?.stock_milli ?? 0;
         if (available < requiredQty) {
           const availFormatted = Number((available / 1000).toFixed(3)).toString();
           throw new Error(
@@ -679,12 +694,18 @@ export class SaleRepository implements ISaleRepository {
 
     const processedItems = input.items.map((item) => {
       const lineTotalPaise = calculateLineTotal(item.qtyMilli, item.unitPricePaise);
+      const unitFactorMilli = item.unitFactorMilli ?? 1000;
+      const baseQtyMilli = item.baseQtyMilli ?? toBaseMilli(item.qtyMilli, unitFactorMilli);
       return {
         id: generateUuid(),
         productId: item.productId,
         qtyMilli: item.qtyMilli,
         unitPricePaise: item.unitPricePaise,
         lineTotalPaise,
+        unitId: item.unitId ?? null,
+        unitName: item.unitName ?? '',
+        unitFactorMilli,
+        baseQtyMilli,
       };
     });
 
@@ -720,17 +741,31 @@ export class SaleRepository implements ISaleRepository {
       existingBillNo = oldSale.bill_no || `#${oldSale.id.slice(0, 8).toUpperCase()}`;
 
       // 1. Compute per-product stock delta (oldQty - newQty) and validate non-negative stock
-      const oldItems = await tx.getAllAsync<{ product_id: string; qty_milli: number }>(
-        `SELECT product_id, qty_milli FROM sale_item WHERE sale_id = ?;`,
+      const oldItems = await tx.getAllAsync<{
+        product_id: string;
+        qty_milli: number;
+        unit_factor_milli: number;
+        base_qty_milli: number | null;
+      }>(
+        `SELECT product_id, qty_milli, unit_factor_milli, base_qty_milli
+         FROM sale_item WHERE sale_id = ?;`,
         [input.saleId],
       );
       const oldQtyByProd = new Map<string, number>();
       for (const oldItem of oldItems) {
-        oldQtyByProd.set(oldItem.product_id, (oldQtyByProd.get(oldItem.product_id) ?? 0) + oldItem.qty_milli);
+        const baseQtyMilli =
+          oldItem.base_qty_milli ?? toBaseMilli(oldItem.qty_milli, oldItem.unit_factor_milli ?? 1000);
+        oldQtyByProd.set(
+          oldItem.product_id,
+          (oldQtyByProd.get(oldItem.product_id) ?? 0) + baseQtyMilli,
+        );
       }
       const newQtyByProd = new Map<string, number>();
       for (const item of processedItems) {
-        newQtyByProd.set(item.productId, (newQtyByProd.get(item.productId) ?? 0) + item.qtyMilli);
+        newQtyByProd.set(
+          item.productId,
+          (newQtyByProd.get(item.productId) ?? 0) + item.baseQtyMilli,
+        );
       }
 
       const allProdIds = new Set([...oldQtyByProd.keys(), ...newQtyByProd.keys()]);
@@ -743,20 +778,28 @@ export class SaleRepository implements ISaleRepository {
             `SELECT name FROM product WHERE id = ?;`,
             [productId],
           );
-          const levelRow = await tx
-            .getFirstAsync<{ stock_milli: number }>(
-              `SELECT stock_milli FROM stock_level WHERE product_id = ?;`,
-              [productId],
-            )
-            .catch(() => null);
-          let available = levelRow?.stock_milli;
-          if (available === undefined || available === null) {
-            const sumRow = await tx.getFirstAsync<{ stock_milli: number }>(
-              `SELECT COALESCE(SUM(delta_milli), 0) AS stock_milli FROM stock_movement WHERE product_id = ?;`,
-              [productId],
-            );
-            available = sumRow?.stock_milli ?? 0;
-          }
+          const stockRow = await tx.getFirstAsync<{ stock_milli: number }>(
+            `SELECT
+               CASE
+                 WHEN sl.product_id IS NOT NULL THEN
+                   sl.stock_milli + COALESCE(
+                     SUM(CASE WHEN m.at > sl.updated_at THEN m.delta_milli ELSE 0 END),
+                     0
+                   )
+                 ELSE COALESCE(SUM(m.delta_milli), 0)
+               END AS stock_milli
+             FROM product p
+             LEFT JOIN stock_level sl ON sl.product_id = p.id
+             LEFT JOIN stock_movement m ON m.product_id = p.id
+               AND NOT EXISTS (
+                 SELECT 1 FROM movement_review r
+                 WHERE r.movement_id = m.id AND r.decision = 'REJECTED'
+               )
+             WHERE p.id = ?
+             GROUP BY p.id, sl.product_id, sl.stock_milli, sl.updated_at;`,
+            [productId],
+          );
+          const available = stockRow?.stock_milli ?? 0;
           if (available + diffMilli < 0) {
             const availFormatted = Number(((available + oldQty) / 1000).toFixed(3)).toString();
             throw new Error(
@@ -820,9 +863,22 @@ export class SaleRepository implements ISaleRepository {
       await tx.runAsync(`DELETE FROM sale_item WHERE sale_id = ?;`, [input.saleId]);
       for (const item of processedItems) {
         await tx.runAsync(
-          `INSERT INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
-           VALUES (?, ?, ?, ?, ?, ?);`,
-          [item.id, input.saleId, item.productId, item.qtyMilli, item.unitPricePaise, item.lineTotalPaise],
+          `INSERT INTO sale_item (
+             id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise,
+             unit_id, unit_name, unit_factor_milli, base_qty_milli
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            item.id,
+            input.saleId,
+            item.productId,
+            item.qtyMilli,
+            item.unitPricePaise,
+            item.lineTotalPaise,
+            item.unitId,
+            item.unitName,
+            item.unitFactorMilli,
+            item.baseQtyMilli,
+          ],
         );
       }
 
@@ -854,6 +910,10 @@ export class SaleRepository implements ISaleRepository {
           qty_milli: i.qtyMilli,
           unit_price_paise: i.unitPricePaise,
           line_total_paise: i.lineTotalPaise,
+          unit_id: i.unitId,
+          unit_name: i.unitName,
+          unit_factor_milli: i.unitFactorMilli,
+          base_qty_milli: i.baseQtyMilli,
         })),
         review_id: isOwnerEditingStaffBill ? reviewId : undefined,
         mark_verified: isOwnerEditingStaffBill,

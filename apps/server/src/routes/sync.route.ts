@@ -253,7 +253,24 @@ async function applyOp(
 
       const expectedMovementByProduct = new Map<string, number>();
       for (const item of items) {
-        const factorMilli = item.unit_factor_milli ?? 1000;
+        let factorMilli = item.unit_factor_milli ?? 1000;
+        if (item.unit_id) {
+          const unitRes = await client.query<{
+            product_id: string;
+            factor_milli: number;
+          }>(
+            'SELECT product_id, factor_milli FROM product_unit WHERE shop_id = $1 AND id = $2',
+            [shopId, item.unit_id],
+          );
+          const unitRow = unitRes.rows[0];
+          if (!unitRow || unitRow.product_id !== item.product_id) {
+            return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+          }
+          if (item.unit_factor_milli !== undefined && item.unit_factor_milli !== unitRow.factor_milli) {
+            return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+          }
+          factorMilli = unitRow.factor_milli;
+        }
         let baseQtyMilli: number;
         try {
           baseQtyMilli = toBaseMilli(item.qty_milli, factorMilli);

@@ -50,6 +50,10 @@ export interface SaleItemRow {
   qty_milli: number;
   unit_price_paise: number;
   line_total_paise: number;
+  unit_id?: string | null;
+  unit_name?: string | null;
+  unit_factor_milli?: number;
+  base_qty_milli?: number;
 }
 
 export interface SaleWithItems extends SaleRow {

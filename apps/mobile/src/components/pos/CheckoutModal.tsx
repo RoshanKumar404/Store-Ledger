@@ -157,6 +157,10 @@ export function CheckoutModal({
           productId: item.productId,
           qtyMilli: item.qtyMilli,
           unitPricePaise: item.unitPricePaise,
+          unitId: item.unitId,
+          unitName: item.unitName,
+          unitFactorMilli: item.unitFactorMilli,
+          baseQtyMilli: item.baseQtyMilli,
         })),
       });
 
