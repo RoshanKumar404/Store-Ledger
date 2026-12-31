@@ -20,9 +20,10 @@ export class StockRequestRepository implements IStockRequestRepository {
       INSERT INTO stock_request (
         id, product_id, product_name, product_unit,
         requested_by, requested_by_name, delta_milli,
-        reason, note, status, requested_at
+        reason, note, status, requested_at,
+        entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?);
       `,
       [
         id,
@@ -35,6 +36,10 @@ export class StockRequestRepository implements IStockRequestRepository {
         input.reason,
         input.note ?? null,
         requestedAt,
+        input.entryUnitId ?? null,
+        input.entryUnitName ?? null,
+        input.entryFactorMilli ?? null,
+        input.entryQtyMilli ?? null,
       ],
     );
 
@@ -53,6 +58,10 @@ export class StockRequestRepository implements IStockRequestRepository {
       reviewed_at: null,
       review_note: null,
       requested_at: requestedAt,
+      entry_unit_id: input.entryUnitId ?? null,
+      entry_unit_name: input.entryUnitName ?? null,
+      entry_factor_milli: input.entryFactorMilli ?? null,
+      entry_qty_milli: input.entryQtyMilli ?? null,
     };
   }
 

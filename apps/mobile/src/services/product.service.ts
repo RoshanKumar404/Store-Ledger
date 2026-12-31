@@ -4,6 +4,9 @@ import {
   ProductPatchFieldsSchema,
   ProductPatchPayloadSchema,
   ProductDeletePayloadSchema,
+  ProductUnitUpsertPayloadSchema,
+  ProductUnitArchivePayloadSchema,
+  OP_TYPES,
   type ProductCreatePayload,
   type ProductPatchPayload,
   type ProductDeletePayload,
@@ -314,5 +317,61 @@ export class ProductService {
     for (const sample of samples) {
       await this.createProduct(sample);
     }
+  }
+
+  async upsertProductUnit(input: {
+    id?: string;
+    productId: string;
+    name: string;
+    factorMilli: number;
+    pricePaise: number;
+    barcode?: string | null;
+  }): Promise<string> {
+    const unitId = input.id ?? generateUuid();
+    const opId = generateUuid();
+    const payload = ProductUnitUpsertPayloadSchema.parse({
+      id: unitId,
+      product_id: input.productId,
+      name: input.name.trim(),
+      factor_milli: input.factorMilli,
+      price_paise: input.pricePaise,
+      barcode: input.barcode?.trim() || null,
+    });
+
+    await this.db.withExclusiveTransaction(async (txDb) => {
+      await txDb.products.upsertUnit({
+        id: payload.id,
+        product_id: payload.product_id,
+        name: payload.name,
+        factor_milli: payload.factor_milli,
+        price_paise: payload.price_paise,
+        barcode: payload.barcode ?? null,
+      });
+      await txDb.outbox.enqueue({
+        op_id: opId,
+        type: OP_TYPES.PRODUCT_UNIT_UPSERT,
+        payload,
+      });
+    });
+
+    return unitId;
+  }
+
+  async archiveProductUnit(unitId: string): Promise<void> {
+    const opId = generateUuid();
+    const archivedAt = Date.now();
+    const payload = ProductUnitArchivePayloadSchema.parse({
+      id: unitId,
+      archived_at: archivedAt,
+    });
+
+    await this.db.withExclusiveTransaction(async (txDb) => {
+      await txDb.products.archiveUnit(unitId, archivedAt);
+      await txDb.outbox.enqueue({
+        op_id: opId,
+        type: OP_TYPES.PRODUCT_UNIT_ARCHIVE,
+        payload,
+      });
+    });
   }
 }

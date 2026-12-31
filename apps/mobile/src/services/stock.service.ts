@@ -8,12 +8,20 @@ import {
 } from '@kirana/shared';
 import type { StockMovementRow } from '../db/repositories/interfaces/stock.interface';
 
+export interface AddStockEntryMeta {
+  unitId: string | null;
+  unitName: string;
+  factorMilli: number;
+  qtyMilli: number;
+}
+
 export interface AddStockInput {
   productId: string;
   deltaMilli: number;
   reason?: 'PURCHASE' | 'ADJUSTMENT';
   createdBy?: string;
   at?: number;
+  entry?: AddStockEntryMeta;
 }
 
 export interface StockCountInput {
@@ -67,6 +75,14 @@ export class StockService {
       delta_milli: input.deltaMilli,
       reason,
       at: movementAt,
+      ...(input.entry
+        ? {
+            entry_unit_id: input.entry.unitId,
+            entry_unit_name: input.entry.unitName,
+            entry_factor_milli: input.entry.factorMilli,
+            entry_qty_milli: input.entry.qtyMilli,
+          }
+        : {}),
     });
 
     // 2. Commit stock_movement and ADD_STOCK outbox op atomically
@@ -78,6 +94,10 @@ export class StockService {
         delta_milli: payload.delta_milli,
         reason: payload.reason,
         at: payload.at,
+        entry_unit_id: input.entry?.unitId ?? null,
+        entry_unit_name: input.entry?.unitName ?? null,
+        entry_factor_milli: input.entry?.factorMilli ?? null,
+        entry_qty_milli: input.entry?.qtyMilli ?? null,
       });
 
       await txDb.outbox.enqueue({

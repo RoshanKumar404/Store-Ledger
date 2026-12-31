@@ -8,6 +8,10 @@ export interface StockMovementRow {
   reason: StockReason;
   ref_id: string | null;
   at: number;
+  entry_unit_id?: string | null;
+  entry_unit_name?: string | null;
+  entry_factor_milli?: number | null;
+  entry_qty_milli?: number | null;
 }
 
 export interface StockMovementInput {
@@ -18,6 +22,10 @@ export interface StockMovementInput {
   reason: StockReason;
   ref_id?: string | null;
   at?: number;
+  entry_unit_id?: string | null;
+  entry_unit_name?: string | null;
+  entry_factor_milli?: number | null;
+  entry_qty_milli?: number | null;
 }
 
 export interface IStockRepository {

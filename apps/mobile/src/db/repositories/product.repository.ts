@@ -3,8 +3,10 @@ import type {
   IProductRepository,
   ProductInput,
   ProductRow,
+  ProductUnitInput,
   ProductWithStock,
 } from './interfaces/product.interface';
+import type { UnitOption } from '@kirana/shared';
 import { toLikeInfix } from '../utils/escape-like';
 
 /**
@@ -68,10 +70,103 @@ export class ProductRepository implements IProductRepository {
     sql += ` GROUP BY p.id ORDER BY p.name COLLATE NOCASE ASC;`;
 
     const rows = await this.driver.getAllAsync<ProductWithStock>(sql, params);
+    if (rows.length > 0) {
+      const ids = rows.map((r) => r.id);
+      const placeholders = ids.map(() => '?').join(',');
+      const unitRows = await this.driver
+        .getAllAsync<{
+          id: string;
+          product_id: string;
+          name: string;
+          factor_milli: number;
+          price_paise: number;
+          barcode: string | null;
+          archived_at: number | null;
+        }>(
+          `SELECT id, product_id, name, factor_milli, price_paise, barcode, archived_at
+           FROM product_unit
+           WHERE product_id IN (${placeholders}) AND archived_at IS NULL
+           ORDER BY factor_milli ASC;`,
+          ids,
+        )
+        .catch(() => []);
+
+      const unitsByProduct = new Map<string, UnitOption[]>();
+      for (const u of unitRows) {
+        const list = unitsByProduct.get(u.product_id) ?? [];
+        list.push({
+          id: u.id,
+          name: u.name,
+          factorMilli: u.factor_milli,
+          pricePaise: u.price_paise,
+          barcode: u.barcode,
+          archivedAt: u.archived_at,
+        });
+        unitsByProduct.set(u.product_id, list);
+      }
+      for (const p of rows) {
+        p.units = unitsByProduct.get(p.id) ?? [];
+      }
+    }
     if (lowStockOnly) {
       return rows.filter((p) => p.stock_milli <= p.low_stock_milli);
     }
     return rows;
+  }
+
+  async getUnitsForProduct(productId: string): Promise<UnitOption[]> {
+    const unitRows = await this.driver
+      .getAllAsync<{
+        id: string;
+        name: string;
+        factor_milli: number;
+        price_paise: number;
+        barcode: string | null;
+        archived_at: number | null;
+      }>(
+        `SELECT id, name, factor_milli, price_paise, barcode, archived_at
+         FROM product_unit
+         WHERE product_id = ? AND archived_at IS NULL
+         ORDER BY factor_milli ASC;`,
+        [productId],
+      )
+      .catch(() => []);
+    return unitRows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      factorMilli: u.factor_milli,
+      pricePaise: u.price_paise,
+      barcode: u.barcode,
+      archivedAt: u.archived_at,
+    }));
+  }
+
+  async upsertUnit(unit: ProductUnitInput): Promise<void> {
+    await this.driver.runAsync(
+      `INSERT INTO product_unit (id, product_id, name, factor_milli, price_paise, barcode, archived_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         price_paise = excluded.price_paise,
+         barcode = excluded.barcode,
+         archived_at = excluded.archived_at;`,
+      [
+        unit.id,
+        unit.product_id,
+        unit.name.trim(),
+        unit.factor_milli,
+        unit.price_paise,
+        unit.barcode ?? null,
+        unit.archived_at ?? null,
+      ],
+    );
+  }
+
+  async archiveUnit(unitId: string, archivedAt: number = Date.now()): Promise<void> {
+    await this.driver.runAsync(
+      `UPDATE product_unit SET archived_at = ? WHERE id = ?;`,
+      [archivedAt, unitId],
+    );
   }
 
   async upsert(product: ProductInput): Promise<void> {

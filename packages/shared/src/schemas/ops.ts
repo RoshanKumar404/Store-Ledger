@@ -11,6 +11,7 @@ import {
   SUPPLIER_PAYMENT_METHODS,
 } from '../constants/ops.js';
 import { LIMITS, BILL_NO_REGEX, CUSTOMER_NO_REGEX, GSTIN_REGEX } from '../constants/protocol.js';
+import { toBaseMilli } from '../math/units.js';
 
 // ==========================================
 // 1. PRODUCT OPS
@@ -65,6 +66,28 @@ export type ProductDeletePayload = z.infer<typeof ProductDeletePayloadSchema>;
 // 2. CUSTOMER OPS
 // ==========================================
 
+export const ProductUnitUpsertPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    product_id: z.string().uuid(),
+    name: z.string().trim().min(1).max(32),
+    factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI),
+    price_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+    barcode: z.string().trim().max(64).nullable().optional(),
+  })
+  .strict();
+
+export type ProductUnitUpsertPayload = z.infer<typeof ProductUnitUpsertPayloadSchema>;
+
+export const ProductUnitArchivePayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    archived_at: z.number().int(),
+  })
+  .strict();
+
+export type ProductUnitArchivePayload = z.infer<typeof ProductUnitArchivePayloadSchema>;
+
 export const CustomerCreatePayloadSchema = z
   .object({
     id: z.string().uuid(),
@@ -117,6 +140,10 @@ export const SaleItemSchema = z
     qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI),
     unit_price_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
     line_total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+    unit_id: z.string().uuid().nullable().optional(),
+    unit_name: z.string().trim().max(32).optional(),
+    unit_factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
+    base_qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
   })
   .strict();
 
@@ -222,8 +249,24 @@ export const AddStockPayloadSchema = z
     delta_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI),
     reason: z.enum(['PURCHASE', 'ADJUSTMENT']).default('PURCHASE'),
     at: z.number().int(),
+    entry_unit_id: z.string().uuid().nullable().optional(),
+    entry_unit_name: z.string().trim().max(32).nullable().optional(),
+    entry_factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
+    entry_qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (d) => {
+      if (d.entry_qty_milli === undefined && d.entry_factor_milli === undefined) return true;
+      if (d.entry_qty_milli === undefined || d.entry_factor_milli === undefined) return false;
+      try {
+        return d.delta_milli === toBaseMilli(d.entry_qty_milli, d.entry_factor_milli);
+      } catch {
+        return false;
+      }
+    },
+    { message: 'delta_milli must equal toBaseMilli(entry_qty_milli, entry_factor_milli)' },
+  );
 
 export type AddStockPayload = z.infer<typeof AddStockPayloadSchema>;
 
@@ -265,8 +308,24 @@ export const StockRequestCreatePayloadSchema = z
     reason: z.enum(STOCK_REQUEST_REASONS),
     note: z.string().trim().max(240).nullable().optional(),
     requested_at: z.number().int(),
+    entry_unit_id: z.string().uuid().nullable().optional(),
+    entry_unit_name: z.string().trim().max(32).nullable().optional(),
+    entry_factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
+    entry_qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (d) => {
+      if (d.entry_qty_milli === undefined && d.entry_factor_milli === undefined) return true;
+      if (d.entry_qty_milli === undefined || d.entry_factor_milli === undefined) return false;
+      try {
+        return Math.abs(d.delta_milli) === toBaseMilli(d.entry_qty_milli, d.entry_factor_milli);
+      } catch {
+        return false;
+      }
+    },
+    { message: 'abs(delta_milli) must equal toBaseMilli(entry_qty_milli, entry_factor_milli)' },
+  );
 
 export type StockRequestCreatePayload = z.infer<typeof StockRequestCreatePayloadSchema>;
 

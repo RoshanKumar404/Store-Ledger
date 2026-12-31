@@ -1,5 +1,6 @@
 import { AppDatabase } from '../db/database';
 import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
+import { useSessionStore } from '../store/session.store';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 export interface TodaySummary {
@@ -57,7 +58,13 @@ export class TodayService {
       monthlyPurchases,
       lowStockProducts,
     ] = await Promise.all([
-      this.db.sales.getSalesSummaryBetween(startOfDayMs, endOfDayMs),
+      this.db.sales.getSalesSummaryBetween(
+        startOfDayMs,
+        endOfDayMs,
+        useSessionStore.getState().user?.role === 'OWNER'
+          ? useSessionStore.getState().user?.id
+          : undefined,
+      ),
       this.db.ledger.getLedgerSummaryBetween(startOfDayMs, endOfDayMs),
       this.db.expenses.getTotalExpensesPaise(startOfDayMs, endOfDayMs),
       this.db.expenses.getTotalExpensesPaise(startOfMonthMs, endOfMonthMs),
@@ -112,7 +119,9 @@ export class TodayService {
     const daysInMonth = new Date(year, month, 0).getDate();
     const endOfMonthMs = Date.UTC(year, month - 1, daysInMonth, 23, 59, 59, 999) - 19_800_000;
 
-    const dataPoints = await this.db.sales.getDailySalesBetween(startOfMonthMs, endOfMonthMs);
+    const user = useSessionStore.getState().user;
+    const ownerId = user?.role === 'OWNER' ? user.id : undefined;
+    const dataPoints = await this.db.sales.getDailySalesBetween(startOfMonthMs, endOfMonthMs, ownerId);
     const dayMap = new Map<number, { paise: number; count: number }>();
     dataPoints.forEach((dp) => {
       dayMap.set(dp.dayNumber, { paise: dp.total_paise, count: dp.count });
@@ -177,7 +186,9 @@ export class TodayService {
     const firstStart = todayStart - (daysCount - 1) * 86_400_000;
     const todayEnd = getIstDayEnd(now);
 
-    const rows = await this.db.sales.getDailySalesBetween(firstStart, todayEnd);
+    const user = useSessionStore.getState().user;
+    const ownerId = user?.role === 'OWNER' ? user.id : undefined;
+    const rows = await this.db.sales.getDailySalesBetween(firstStart, todayEnd, ownerId);
     const byDateKey = new Map<string, { paise: number; count: number }>();
     for (const r of rows) {
       byDateKey.set(r.date, { paise: r.total_paise, count: r.count });

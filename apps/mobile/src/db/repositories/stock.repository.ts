@@ -75,8 +75,11 @@ export class StockRepository implements IStockRepository {
 
     await this.driver.runAsync(
       `
-      INSERT INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
-      VALUES (?, ?, ?, ?, ?, ?, ?);
+      INSERT INTO stock_movement (
+        id, product_id, created_by, delta_milli, reason, ref_id, at,
+        entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `,
       [
         id,
@@ -86,6 +89,10 @@ export class StockRepository implements IStockRepository {
         movement.reason,
         movement.ref_id ?? null,
         timestamp,
+        movement.entry_unit_id ?? null,
+        movement.entry_unit_name ?? null,
+        movement.entry_factor_milli ?? null,
+        movement.entry_qty_milli ?? null,
       ],
     );
 

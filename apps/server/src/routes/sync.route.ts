@@ -12,6 +12,7 @@ import {
   calculateLineTotal,
   calculateSaleTotal,
   calculateMovingAverageCost,
+  toBaseMilli,
   can,
   type PushOp,
   type OpResult,
@@ -144,6 +145,39 @@ async function applyOp(
         [shopId, op.payload.id],
       );
       await appendChangeLog(client, shopId, 'product', op.payload.id, op.opId);
+      return { opId: op.opId, status: SYNC_STATUS.APPLIED };
+    }
+
+    case OP_TYPES.PRODUCT_UNIT_UPSERT: {
+      const pu = op.payload;
+      const existing = await client.query<{ factor_milli: number }>(
+        'SELECT factor_milli FROM product_unit WHERE shop_id = $1 AND id = $2',
+        [shopId, pu.id],
+      );
+      if (existing.rows[0] && existing.rows[0].factor_milli !== pu.factor_milli) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.CONSTRAINT };
+      }
+      await client.query(
+        `INSERT INTO product_unit (id, shop_id, product_id, name, factor_milli, price_paise, barcode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           price_paise = EXCLUDED.price_paise,
+           barcode = EXCLUDED.barcode`,
+        [pu.id, shopId, pu.product_id, pu.name, pu.factor_milli, pu.price_paise, pu.barcode ?? null],
+      );
+      await appendChangeLog(client, shopId, 'product_unit', pu.id, op.opId);
+      return { opId: op.opId, status: SYNC_STATUS.APPLIED };
+    }
+
+    case OP_TYPES.PRODUCT_UNIT_ARCHIVE: {
+      const pa = op.payload;
+      await client.query(
+        `UPDATE product_unit SET archived_at = to_timestamp($3 / 1000.0)
+         WHERE shop_id = $1 AND id = $2`,
+        [shopId, pa.id, pa.archived_at],
+      );
+      await appendChangeLog(client, shopId, 'product_unit', pa.id, op.opId);
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
     }
 
@@ -292,10 +326,35 @@ async function applyOp(
 
       // Insert sale items and attach sale_item_cost (§BE-29)
       for (const item of items) {
+        const factorMilli = item.unit_factor_milli ?? 1000;
+        let computedBaseQty: number;
+        try {
+          computedBaseQty = toBaseMilli(item.qty_milli, factorMilli);
+        } catch {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        if (item.base_qty_milli !== undefined && item.base_qty_milli !== computedBaseQty) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
         await client.query(
-          `INSERT INTO sale_item (id, shop_id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [item.id, shopId, sale.id, item.product_id, item.qty_milli, item.unit_price_paise, item.line_total_paise],
+          `INSERT INTO sale_item (
+             id, shop_id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise,
+             unit_id, unit_name, unit_factor_milli, base_qty_milli
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            item.id,
+            shopId,
+            sale.id,
+            item.product_id,
+            item.qty_milli,
+            item.unit_price_paise,
+            item.line_total_paise,
+            item.unit_id ?? null,
+            item.unit_name ?? '',
+            factorMilli,
+            computedBaseQty,
+          ],
         );
         await appendChangeLog(client, shopId, 'sale_item', item.id, op.opId);
 
@@ -357,10 +416,36 @@ async function applyOp(
 
     case OP_TYPES.ADD_STOCK: {
       const s = op.payload;
+      if (s.entry_qty_milli !== undefined && s.entry_factor_milli !== undefined) {
+        let computedBase: number;
+        try {
+          computedBase = toBaseMilli(s.entry_qty_milli, s.entry_factor_milli);
+        } catch {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        if (s.delta_milli !== computedBase) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+      }
       await client.query(
-        `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, at)
-         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0))`,
-        [s.id, shopId, s.product_id, userId, s.delta_milli, s.reason, s.at],
+        `INSERT INTO stock_movement (
+           id, shop_id, product_id, created_by, delta_milli, reason, at,
+           entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8, $9, $10, $11)`,
+        [
+          s.id,
+          shopId,
+          s.product_id,
+          userId,
+          s.delta_milli,
+          s.reason,
+          s.at,
+          s.entry_unit_id ?? null,
+          s.entry_unit_name ?? null,
+          s.entry_factor_milli ?? null,
+          s.entry_qty_milli ?? null,
+        ],
       );
       await appendChangeLog(client, shopId, 'stock_movement', s.id, op.opId);
       await updateStockLevelProjection(client, shopId, s.product_id, s.delta_milli, op.opId);
@@ -410,10 +495,26 @@ async function applyOp(
     case OP_TYPES.STOCK_REQUEST_CREATE: {
       const r = op.payload;
       await client.query(
-        `INSERT INTO stock_request (id, shop_id, product_id, requested_by, delta_milli, reason, note, status, requested_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', to_timestamp($8 / 1000.0))
+        `INSERT INTO stock_request (
+           id, shop_id, product_id, requested_by, delta_milli, reason, note, status, requested_at,
+           entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', to_timestamp($8 / 1000.0), $9, $10, $11, $12)
          ON CONFLICT (id) DO NOTHING`,
-        [r.id, shopId, r.product_id, userId, r.delta_milli, r.reason, r.note ?? null, r.requested_at],
+        [
+          r.id,
+          shopId,
+          r.product_id,
+          userId,
+          r.delta_milli,
+          r.reason,
+          r.note ?? null,
+          r.requested_at,
+          r.entry_unit_id ?? null,
+          r.entry_unit_name ?? null,
+          r.entry_factor_milli ?? null,
+          r.entry_qty_milli ?? null,
+        ],
       );
       await appendChangeLog(client, shopId, 'stock_request', r.id, op.opId);
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
@@ -427,8 +528,13 @@ async function applyOp(
         delta_milli: string;
         reason: string;
         status: string;
+        entry_unit_id: string | null;
+        entry_unit_name: string | null;
+        entry_factor_milli: number | null;
+        entry_qty_milli: number | null;
       }>(
-        `SELECT id, product_id, delta_milli, reason, status
+        `SELECT id, product_id, delta_milli, reason, status,
+                entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
          FROM stock_request
          WHERE shop_id = $1 AND id = $2 FOR UPDATE`,
         [shopId, d.request_id],
@@ -455,8 +561,11 @@ async function applyOp(
           reqRow.reason === 'PURCHASE' || reqRow.reason === 'COUNT' ? reqRow.reason : 'ADJUSTMENT';
 
         await client.query(
-          `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8 / 1000.0))`,
+          `INSERT INTO stock_movement (
+             id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at,
+             entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8 / 1000.0), $9, $10, $11, $12)`,
           [
             movementId,
             shopId,
@@ -466,6 +575,10 @@ async function applyOp(
             mappedReason,
             d.request_id,
             d.reviewed_at,
+            reqRow.entry_unit_id ?? null,
+            reqRow.entry_unit_name ?? null,
+            reqRow.entry_factor_milli ?? null,
+            reqRow.entry_qty_milli ?? null,
           ],
         );
         await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
@@ -940,6 +1053,10 @@ async function hydrateEntityRow(
   switch (entity) {
     case 'product': {
       const res = await client.query('SELECT * FROM product WHERE shop_id = $1 AND id = $2', [shopId, entityId]);
+      return res.rows[0] ?? null;
+    }
+    case 'product_unit': {
+      const res = await client.query('SELECT * FROM product_unit WHERE shop_id = $1 AND id = $2', [shopId, entityId]);
       return res.rows[0] ?? null;
     }
     case 'customer': {

@@ -73,6 +73,8 @@ export const OP_PERMISSIONS: Record<OpType, PermissionCheck> = {
   PRODUCT_CREATE: { type: 'ROLE_OWNER' },
   PRODUCT_PATCH: { type: 'ROLE_OWNER' },
   PRODUCT_DELETE: { type: 'ROLE_OWNER' },
+  PRODUCT_UNIT_UPSERT: { type: 'ROLE_OWNER' },
+  PRODUCT_UNIT_ARCHIVE: { type: 'ROLE_OWNER' },
   CUSTOMER_CREATE: { type: 'FLAG', flag: 'customer_add', roles: ['SALESMAN'] },
   CUSTOMER_PATCH: { type: 'ROLE_OWNER' },
   CUSTOMER_DELETE: { type: 'ROLE_OWNER' },
@@ -105,6 +107,11 @@ export const ENTITY_VISIBILITY = {
     OWNER: 'ALL',
     SALESMAN: ['id', 'name', 'unit', 'price_paise', 'low_stock_milli', 'barcode', 'deleted_at'],
     STOREMAN: ['id', 'name', 'unit', 'low_stock_milli', 'barcode', 'deleted_at'], // price_paise only if price_view
+  },
+  product_unit: {
+    OWNER: 'ALL',
+    SALESMAN: ['id', 'product_id', 'name', 'factor_milli', 'price_paise', 'barcode', 'archived_at'],
+    STOREMAN: ['id', 'product_id', 'name', 'factor_milli', 'barcode', 'archived_at'],
   },
   stock_level: {
     OWNER: 'NONE', // Owner calculates from movements

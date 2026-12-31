@@ -1,15 +1,26 @@
 import { useState, useCallback, useMemo } from 'react';
-import { calculateLineTotal, calculateSaleTotal } from '@kirana/shared';
+import {
+  calculateLineTotal,
+  calculateSaleTotal,
+  toBaseMilli,
+  type UnitOption,
+} from '@kirana/shared';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 export interface CartItem {
+  key: string; // `${productId}:${unitId ?? 'base'}`
   productId: string;
+  unitId: string | null;
+  unitName: string;
+  unitFactorMilli: number;
+  baseUnit: string;
   name: string;
   unit: string;
   unitPricePaise: number;
   qtyMilli: number;
   stockMilli: number;
   lineTotalPaise: number;
+  baseQtyMilli: number;
 }
 
 export interface UseCartResult {
@@ -17,75 +28,98 @@ export interface UseCartResult {
   itemCount: number;
   totalPaise: number;
   totalRupees: string;
-  addItem: (product: ProductWithStock, qtyMilli?: number) => void;
-  updateItemQty: (productId: string, newQtyMilli: number) => void;
-  updateItemPrice: (productId: string, newUnitPricePaise: number) => void;
-  incrementQty: (productId: string, stepMilli?: number) => void;
-  decrementQty: (productId: string, stepMilli?: number) => void;
-  removeItem: (productId: string) => void;
+  addItem: (product: ProductWithStock, qtyMilli?: number, unit?: UnitOption) => void;
+  updateItemQty: (keyOrProductId: string, newQtyMilli: number) => void;
+  updateItemPrice: (keyOrProductId: string, newUnitPricePaise: number) => void;
+  incrementQty: (keyOrProductId: string, stepMilli?: number) => void;
+  decrementQty: (keyOrProductId: string, stepMilli?: number) => void;
+  removeItem: (keyOrProductId: string) => void;
   clearCart: () => void;
+  baseQtyForProduct: (productId: string) => number;
+}
+
+function matchesItem(item: CartItem, keyOrProductId: string): boolean {
+  return item.key === keyOrProductId || item.productId === keyOrProductId;
 }
 
 /**
- * useCart Hook (§FE-06)
+ * useCart Hook (§FE-06, v3.2 Multi-Unit)
  *
- * Implements:
- * - Round-half-up paise arithmetic for line items: floor((qtyMilli * pricePaise + 500) / 1000)
- * - Integer milli-unit quantities (e.g. 250 for 0.250 kg)
- * - Exact mathematical summation of line totals
- * - High-speed memoized handlers
+ * Keys cart lines by `${productId}:${unitId ?? 'base'}` so a customer can buy
+ * both 1 Box and 12 Pcs on the same bill without collision, while tracking
+ * exact baseQtyMilli per line for stock validation.
  */
 export function useCart(): UseCartResult {
   const [items, setItems] = useState<CartItem[]>([]);
 
-  const addItem = useCallback((product: ProductWithStock, qtyMilli?: number) => {
-    setItems((prev) => {
-      const existingIndex = prev.findIndex((i) => i.productId === product.id);
-      const defaultStep = product.unit === 'pc' ? 1000 : (qtyMilli ?? 1000);
+  const addItem = useCallback(
+    (product: ProductWithStock, qtyMilli?: number, unit?: UnitOption) => {
+      const resolvedUnit: UnitOption = unit ?? {
+        id: null,
+        name: product.unit,
+        factorMilli: 1000,
+        pricePaise: product.price_paise,
+      };
+      const lineKey = `${product.id}:${resolvedUnit.id ?? 'base'}`;
 
-      if (existingIndex >= 0) {
-        const existing = prev[existingIndex]!;
-        const delta = qtyMilli ?? (product.unit === 'pc' ? 1000 : 250);
-        const newQty = existing.qtyMilli + delta;
-        const newLineTotal = calculateLineTotal(newQty, existing.unitPricePaise);
+      setItems((prev) => {
+        const existingIndex = prev.findIndex((i) => i.key === lineKey);
+        const step = qtyMilli ?? 1000;
 
-        const updated = [...prev];
-        updated[existingIndex] = {
-          ...existing,
-          qtyMilli: newQty,
-          lineTotalPaise: newLineTotal,
-        };
-        return updated;
-      }
+        if (existingIndex >= 0) {
+          const existing = prev[existingIndex]!;
+          const newQty = existing.qtyMilli + step;
+          const newBase = toBaseMilli(newQty, existing.unitFactorMilli);
+          const newLineTotal = calculateLineTotal(newQty, existing.unitPricePaise);
 
-      const initialQty = qtyMilli ?? defaultStep;
-      const initialLineTotal = calculateLineTotal(initialQty, product.price_paise);
+          const updated = [...prev];
+          updated[existingIndex] = {
+            ...existing,
+            qtyMilli: newQty,
+            baseQtyMilli: newBase,
+            lineTotalPaise: newLineTotal,
+          };
+          return updated;
+        }
 
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          name: product.name,
-          unit: product.unit,
-          unitPricePaise: product.price_paise,
-          qtyMilli: initialQty,
-          stockMilli: product.stock_milli,
-          lineTotalPaise: initialLineTotal,
-        },
-      ];
-    });
-  }, []);
+        const initialBase = toBaseMilli(step, resolvedUnit.factorMilli);
+        const initialLineTotal = calculateLineTotal(step, resolvedUnit.pricePaise);
 
-  const updateItemQty = useCallback((productId: string, newQtyMilli: number) => {
+        return [
+          ...prev,
+          {
+            key: lineKey,
+            productId: product.id,
+            unitId: resolvedUnit.id,
+            unitName: resolvedUnit.name,
+            unitFactorMilli: resolvedUnit.factorMilli,
+            baseUnit: product.unit,
+            name: product.name,
+            unit: resolvedUnit.name,
+            unitPricePaise: resolvedUnit.pricePaise,
+            qtyMilli: step,
+            stockMilli: product.stock_milli,
+            lineTotalPaise: initialLineTotal,
+            baseQtyMilli: initialBase,
+          },
+        ];
+      });
+    },
+    [],
+  );
+
+  const updateItemQty = useCallback((keyOrProductId: string, newQtyMilli: number) => {
     setItems((prev) => {
       if (newQtyMilli <= 0) {
-        return prev.filter((i) => i.productId !== productId);
+        return prev.filter((i) => !matchesItem(i, keyOrProductId));
       }
       return prev.map((item) => {
-        if (item.productId === productId) {
+        if (item.key === keyOrProductId || item.productId === keyOrProductId) {
+          const newBase = toBaseMilli(newQtyMilli, item.unitFactorMilli);
           return {
             ...item,
             qtyMilli: newQtyMilli,
+            baseQtyMilli: newBase,
             lineTotalPaise: calculateLineTotal(newQtyMilli, item.unitPricePaise),
           };
         }
@@ -94,11 +128,11 @@ export function useCart(): UseCartResult {
     });
   }, []);
 
-  const updateItemPrice = useCallback((productId: string, newUnitPricePaise: number) => {
+  const updateItemPrice = useCallback((keyOrProductId: string, newUnitPricePaise: number) => {
     const safePrice = Math.max(0, Math.round(newUnitPricePaise));
     setItems((prev) =>
       prev.map((item) => {
-        if (item.productId === productId) {
+        if (item.key === keyOrProductId || item.productId === keyOrProductId) {
           return {
             ...item,
             unitPricePaise: safePrice,
@@ -110,16 +144,17 @@ export function useCart(): UseCartResult {
     );
   }, []);
 
-  const incrementQty = useCallback((productId: string, stepMilli?: number) => {
+  const incrementQty = useCallback((keyOrProductId: string, stepMilli?: number) => {
     setItems((prev) =>
       prev.map((item) => {
-        if (item.productId === productId) {
-          const defaultStep = 1000;
-          const delta = stepMilli ?? defaultStep;
+        if (item.key === keyOrProductId || item.productId === keyOrProductId) {
+          const delta = stepMilli ?? 1000;
           const newQty = item.qtyMilli + delta;
+          const newBase = toBaseMilli(newQty, item.unitFactorMilli);
           return {
             ...item,
             qtyMilli: newQty,
+            baseQtyMilli: newBase,
             lineTotalPaise: calculateLineTotal(newQty, item.unitPricePaise),
           };
         }
@@ -128,24 +163,25 @@ export function useCart(): UseCartResult {
     );
   }, []);
 
-  const decrementQty = useCallback((productId: string, stepMilli?: number) => {
+  const decrementQty = useCallback((keyOrProductId: string, stepMilli?: number) => {
     setItems((prev) => {
-      const existing = prev.find((i) => i.productId === productId);
+      const existing = prev.find((i) => matchesItem(i, keyOrProductId));
       if (!existing) return prev;
 
-      const defaultStep = 1000;
-      const delta = stepMilli ?? defaultStep;
+      const delta = stepMilli ?? 1000;
       const newQty = existing.qtyMilli - delta;
 
       if (newQty <= 0) {
-        return prev.filter((i) => i.productId !== productId);
+        return prev.filter((i) => i.key !== existing.key);
       }
 
       return prev.map((item) => {
-        if (item.productId === productId) {
+        if (item.key === existing.key) {
+          const newBase = toBaseMilli(newQty, item.unitFactorMilli);
           return {
             ...item,
             qtyMilli: newQty,
+            baseQtyMilli: newBase,
             lineTotalPaise: calculateLineTotal(newQty, item.unitPricePaise),
           };
         }
@@ -154,13 +190,19 @@ export function useCart(): UseCartResult {
     });
   }, []);
 
-  const removeItem = useCallback((productId: string) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  const removeItem = useCallback((keyOrProductId: string) => {
+    setItems((prev) => prev.filter((i) => !matchesItem(i, keyOrProductId)));
   }, []);
 
   const clearCart = useCallback(() => {
     setItems([]);
   }, []);
+
+  const baseQtyForProduct = useCallback(
+    (productId: string) =>
+      items.reduce((sum, item) => (item.productId === productId ? sum + item.baseQtyMilli : sum), 0),
+    [items],
+  );
 
   const totalPaise = useMemo(() => calculateSaleTotal(items), [items]);
   const totalRupees = useMemo(() => (totalPaise / 100).toFixed(2), [totalPaise]);
@@ -178,5 +220,6 @@ export function useCart(): UseCartResult {
     decrementQty,
     removeItem,
     clearCart,
+    baseQtyForProduct,
   };
 }

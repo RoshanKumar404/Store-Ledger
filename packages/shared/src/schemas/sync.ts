@@ -6,6 +6,8 @@ import {
   ProductCreatePayloadSchema,
   ProductPatchPayloadSchema,
   ProductDeletePayloadSchema,
+  ProductUnitUpsertPayloadSchema,
+  ProductUnitArchivePayloadSchema,
   CustomerCreatePayloadSchema,
   CustomerPatchPayloadSchema,
   CustomerDeletePayloadSchema,
@@ -49,6 +51,20 @@ export const PushOpSchema = z.discriminatedUnion('type', [
       opId: z.string().uuid(),
       type: z.literal(OP_TYPES.PRODUCT_DELETE),
       payload: ProductDeletePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.PRODUCT_UNIT_UPSERT),
+      payload: ProductUnitUpsertPayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.PRODUCT_UNIT_ARCHIVE),
+      payload: ProductUnitArchivePayloadSchema,
     })
     .strict(),
   z
@@ -265,6 +281,7 @@ export type PullQuery = z.infer<typeof PullQuerySchema>;
 
 export const PULL_ENTITIES = [
   'product',
+  'product_unit',
   'stock_level',
   'stock_movement',
   'movement_review',

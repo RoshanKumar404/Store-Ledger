@@ -94,6 +94,7 @@ export class AppDatabase {
       const names = new Set(existingTables.map((t) => t.name));
       const tablesToClear = [
         'product',
+        'product_unit',
         'customer',
         'sale',
         'sale_item',
@@ -202,6 +203,27 @@ export class AppDatabase {
             );
             break;
 
+          case 'product_unit':
+            await tx.runAsync(
+              `INSERT INTO product_unit (id, product_id, name, factor_milli, price_paise, barcode, archived_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 price_paise = excluded.price_paise,
+                 barcode = excluded.barcode,
+                 archived_at = excluded.archived_at;`,
+              [
+                String(r.id),
+                String(r.product_id),
+                String(r.name),
+                Number(r.factor_milli ?? 1000),
+                Number(r.price_paise ?? 0),
+                r.barcode ? String(r.barcode) : null,
+                r.archived_at ? toEpochMs(r.archived_at) : null,
+              ],
+            );
+            break;
+
           case 'customer':
             await tx.runAsync(
               `INSERT INTO customer (id, customer_no, name, phone, deleted_at)
@@ -217,6 +239,27 @@ export class AppDatabase {
                 String(r.name),
                 r.phone ? String(r.phone) : null,
                 r.deleted_at ? toEpochMs(r.deleted_at) : null,
+              ],
+            );
+            break;
+
+          case 'product_unit':
+            await tx.runAsync(
+              `INSERT INTO product_unit (id, product_id, name, factor_milli, price_paise, barcode, archived_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 price_paise = excluded.price_paise,
+                 barcode = excluded.barcode,
+                 archived_at = excluded.archived_at;`,
+              [
+                String(r.id),
+                String(r.product_id),
+                String(r.name),
+                Number(r.factor_milli ?? 1000),
+                Number(r.price_paise ?? 0),
+                r.barcode ? String(r.barcode) : null,
+                r.archived_at ? toEpochMs(r.archived_at) : null,
               ],
             );
             break;
@@ -245,8 +288,11 @@ export class AppDatabase {
 
           case 'sale_item':
             await tx.runAsync(
-              `INSERT OR IGNORE INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
-               VALUES (?, ?, ?, ?, ?, ?);`,
+              `INSERT OR IGNORE INTO sale_item (
+                 id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise,
+                 unit_id, unit_name, unit_factor_milli, base_qty_milli
+               )
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
               [
                 String(r.id),
                 String(r.sale_id),
@@ -254,14 +300,21 @@ export class AppDatabase {
                 Number(r.qty_milli),
                 Number(r.unit_price_paise),
                 Number(r.line_total_paise),
+                r.unit_id ? String(r.unit_id) : null,
+                r.unit_name ? String(r.unit_name) : '',
+                Number(r.unit_factor_milli ?? 1000),
+                Number(r.base_qty_milli ?? r.qty_milli),
               ],
             );
             break;
 
           case 'stock_movement':
             await tx.runAsync(
-              `INSERT OR IGNORE INTO stock_movement (id, product_id, created_by, delta_milli, reason, ref_id, at)
-               VALUES (?, ?, ?, ?, ?, ?, ?);`,
+              `INSERT OR IGNORE INTO stock_movement (
+                 id, product_id, created_by, delta_milli, reason, ref_id, at,
+                 entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
+               )
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
               [
                 String(r.id),
                 String(r.product_id),
@@ -270,6 +323,14 @@ export class AppDatabase {
                 String(r.reason),
                 r.ref_id ? String(r.ref_id) : null,
                 toEpochMs(r.at),
+                r.entry_unit_id ? String(r.entry_unit_id) : null,
+                r.entry_unit_name ? String(r.entry_unit_name) : null,
+                r.entry_factor_milli !== null && r.entry_factor_milli !== undefined
+                  ? Number(r.entry_factor_milli)
+                  : null,
+                r.entry_qty_milli !== null && r.entry_qty_milli !== undefined
+                  ? Number(r.entry_qty_milli)
+                  : null,
               ],
             );
             break;

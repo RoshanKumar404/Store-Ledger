@@ -15,6 +15,10 @@ export interface StockRequestRow {
   reviewed_at: number | null;
   review_note: string | null;
   requested_at: number;
+  entry_unit_id?: string | null;
+  entry_unit_name?: string | null;
+  entry_factor_milli?: number | null;
+  entry_qty_milli?: number | null;
 }
 
 export interface CreateStockRequestInput {
@@ -28,6 +32,10 @@ export interface CreateStockRequestInput {
   reason: StockRequestReason;
   note?: string | null;
   requestedAt?: number;
+  entryUnitId?: string | null;
+  entryUnitName?: string | null;
+  entryFactorMilli?: number | null;
+  entryQtyMilli?: number | null;
 }
 
 export interface DecideStockRequestInput {

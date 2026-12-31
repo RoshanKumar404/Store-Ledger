@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
-import { getProductPack, setProductPack } from '../../db/product-packs';
+import { ProductService } from '../../services/product.service';
+import type { UnitOption } from '@kirana/shared';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 import type { CreateProductInput, UpdateProductFields } from '../../services/product.service';
 
@@ -57,8 +58,10 @@ export function ProductFormModal({
   const [barcode, setBarcode] = useState('');
   const [initialStockInput, setInitialStockInput] = useState('');
   const [addStockInput, setAddStockInput] = useState('');
-  const [packUnitInput, setPackUnitInput] = useState('');
-  const [packQtyInput, setPackQtyInput] = useState('');
+  const [unitsList, setUnitsList] = useState<UnitOption[]>([]);
+  const [newUnitName, setNewUnitName] = useState('');
+  const [newUnitFactor, setNewUnitFactor] = useState('');
+  const [newUnitPrice, setNewUnitPrice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -85,17 +88,10 @@ export function ProductFormModal({
       setBarcode(productToEdit.barcode || '');
       setInitialStockInput('');
       setAddStockInput('');
-      setPackUnitInput('');
-      setPackQtyInput('');
-      getDatabase()
-        .then((db) => getProductPack(db, productToEdit.id))
-        .then((pack) => {
-          if (pack) {
-            setPackUnitInput(pack.pack_unit);
-            setPackQtyInput(String(Number((pack.pack_qty_milli / 1000).toFixed(3))));
-          }
-        })
-        .catch(() => {});
+      setUnitsList(productToEdit.units ?? []);
+      setNewUnitName('');
+      setNewUnitFactor('');
+      setNewUnitPrice('');
     } else {
       setName('');
       setSelectedUnit('pc');
@@ -106,8 +102,10 @@ export function ProductFormModal({
       setBarcode('');
       setInitialStockInput('');
       setAddStockInput('');
-      setPackUnitInput('');
-      setPackQtyInput('');
+      setUnitsList([]);
+      setNewUnitName('');
+      setNewUnitFactor('');
+      setNewUnitPrice('');
     }
     setErrorMessage(null);
   }, [productToEdit, visible]);
@@ -153,12 +151,7 @@ export function ProductFormModal({
 
     setIsSubmitting(true);
     try {
-      const parsedPackQty = parseFloat(packQtyInput);
-      const packQtyMilli =
-        !isNaN(parsedPackQty) && parsedPackQty > 0 ? Math.round(parsedPackQty * 1000) : null;
-      const trimmedPackUnit = packUnitInput.trim().toLowerCase() || null;
-
-      let savedProductId = productToEdit?.id ?? '';
+      let targetProductId = productToEdit?.id ?? '';
       if (isEditing && productToEdit) {
         await onSubmitUpdate(productToEdit.id, {
           name: trimmedName,
@@ -169,7 +162,7 @@ export function ProductFormModal({
           add_stock_milli: addStockMilli > 0 ? addStockMilli : undefined,
         });
       } else {
-        savedProductId = await onSubmitCreate({
+        targetProductId = await onSubmitCreate({
           name: trimmedName,
           unit: finalUnit,
           price_paise: pricePaise,
@@ -179,9 +172,24 @@ export function ProductFormModal({
         });
       }
 
-      if (savedProductId) {
-        const db = await getDatabase();
-        await setProductPack(db, savedProductId, trimmedPackUnit, packQtyMilli);
+      if (targetProductId && newUnitName.trim() && newUnitFactor.trim()) {
+        const parsedFactor = parseFloat(newUnitFactor);
+        if (!isNaN(parsedFactor) && parsedFactor > 0) {
+          const factorMilli = Math.round(parsedFactor * 1000);
+          const parsedUnitPrice = parseFloat(newUnitPrice);
+          const unitPricePaise =
+            !isNaN(parsedUnitPrice) && parsedUnitPrice >= 0
+              ? Math.round(parsedUnitPrice * 100)
+              : Math.round((pricePaise * factorMilli) / 1000);
+          const db = await getDatabase();
+          const prodSvc = new ProductService(db);
+          await prodSvc.upsertProductUnit({
+            productId: targetProductId,
+            name: newUnitName.trim(),
+            factorMilli,
+            pricePaise: unitPricePaise,
+          });
+        }
       }
       onClose();
     } catch (err: any) {
@@ -423,40 +431,6 @@ export function ProductFormModal({
               />
             </View>
 
-            {/* Pack / Alternate Unit Conversion (Optional) */}
-            <View style={styles.inputGroup}>
-              <View style={styles.labelRow}>
-                <Text style={styles.inputLabel}>Pack / Bulk Unit (Optional)</Text>
-                <Text style={styles.inputOptionalLabel}>Multi-Unit</Text>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
-                  value={packUnitInput}
-                  onChangeText={setPackUnitInput}
-                  placeholder="Pack name (e.g. bag, pkt, box)"
-                  placeholderTextColor={theme.colors.text.muted}
-                  autoCapitalize="none"
-                  editable={!isSubmitting}
-                />
-                <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.secondary }}>
-                  =
-                </Text>
-                <TextInput
-                  style={[styles.input, { width: 92 }]}
-                  value={packQtyInput}
-                  onChangeText={setPackQtyInput}
-                  placeholder={`Qty (${activeUnitLabel})`}
-                  placeholderTextColor={theme.colors.text.muted}
-                  keyboardType="decimal-pad"
-                  editable={!isSubmitting}
-                />
-              </View>
-              <Text style={styles.fieldHint}>
-                Example: 1 bag = 50 kg, or 1 box = 20 pkt. Allows selling & stocking in either unit.
-              </Text>
-            </View>
-
             {/* Barcode (Optional) */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Barcode (Optional)</Text>
@@ -469,6 +443,79 @@ export function ProductFormModal({
                 autoCapitalize="none"
                 editable={!isSubmitting}
               />
+            </View>
+
+            {/* Alternate Sale / Purchase Units (Multi-Unit) */}
+            <View style={styles.inputGroup}>
+              <View style={styles.labelRow}>
+                <Text style={styles.inputLabel}>Alternate Units (Optional)</Text>
+                <Text style={styles.inputOptionalLabel}>e.g. Pack, Box</Text>
+              </View>
+              {unitsList.map((u) => (
+                <View
+                  key={u.id ?? u.name}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: '#F8FAFC',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.primary }}>
+                    1 {u.name} = {Number((u.factorMilli / 1000).toFixed(3))} {activeUnitLabel} · ₹
+                    {(u.pricePaise / 100).toFixed(u.pricePaise % 100 === 0 ? 0 : 2)}
+                  </Text>
+                  {u.id ? (
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const db = await getDatabase();
+                        const prodSvc = new ProductService(db);
+                        await prodSvc.archiveProductUnit(u.id!);
+                        setUnitsList((prev) => prev.filter((x) => x.id !== u.id));
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#DC2626' }}>Remove</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ))}
+              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={newUnitName}
+                  onChangeText={setNewUnitName}
+                  placeholder="Unit (e.g. Box)"
+                  placeholderTextColor={theme.colors.text.muted}
+                  editable={!isSubmitting}
+                />
+                <TextInput
+                  style={[styles.input, { width: 82 }]}
+                  value={newUnitFactor}
+                  onChangeText={setNewUnitFactor}
+                  placeholder={`×${activeUnitLabel}`}
+                  placeholderTextColor={theme.colors.text.muted}
+                  keyboardType="decimal-pad"
+                  editable={!isSubmitting}
+                />
+                <TextInput
+                  style={[styles.input, { width: 82 }]}
+                  value={newUnitPrice}
+                  onChangeText={setNewUnitPrice}
+                  placeholder="₹ Price"
+                  placeholderTextColor={theme.colors.text.muted}
+                  keyboardType="decimal-pad"
+                  editable={!isSubmitting}
+                />
+              </View>
+              <Text style={styles.fieldHint}>
+                Example: Box, 300 {activeUnitLabel}, ₹1400. Factor is locked once saved to keep history exact.
+              </Text>
             </View>
 
             {/* Action Buttons */}

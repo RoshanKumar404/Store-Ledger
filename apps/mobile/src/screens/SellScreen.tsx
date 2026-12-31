@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { theme } from '../theme/tokens';
 import { getDatabase } from '../db';
-import { getAllProductPacks, type ProductPackConfig } from '../db/product-packs';
 import { PosService } from '../services/pos.service';
 import { CustomerService } from '../services/customer.service';
 import { runSyncCycle, subscribeToSyncUpdates } from '../services/sync.service';
@@ -29,6 +28,13 @@ import { MyBillsModal } from '../components/pos/MyBillsModal';
 import { ReceiptModal } from '../components/pos/ReceiptModal';
 import { TactilePressable } from '../components/common/TactilePressable';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  unitsFor,
+  toBaseMilli,
+  parseQtyToMilli,
+  formatMixedStock,
+  type UnitOption,
+} from '@kirana/shared';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 import type { CustomerWithBalance } from '../db/repositories/interfaces/customer.interface';
 import type { CheckoutResult } from '../db/repositories/interfaces/sale.interface';
@@ -81,6 +87,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
     decrementQty,
     removeItem,
     clearCart,
+    baseQtyForProduct,
   } = useCart();
 
   const user = useSessionStore((state) => state.user);
@@ -106,11 +113,11 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   // Horizontal Scroll vs Grid layout toggle & Cards vs Form mode
   const [isHorizontalScroll, setIsHorizontalScroll] = useState(true);
   const [salesLayout, setSalesLayout] = useState<'CARDS' | 'FORM'>('CARDS');
-  const [productPacks, setProductPacks] = useState<Record<string, ProductPackConfig>>({});
   const [selectedFormProduct, setSelectedFormProduct] = useState<ProductWithStock | null>(null);
+  const [selectedFormUnitId, setSelectedFormUnitId] = useState<string | null>(null);
+  const [lastUsedUnitByProduct, setLastUsedUnitByProduct] = useState<Record<string, string | null>>({});
   const [formQtyText, setFormQtyText] = useState('1');
   const [formPriceText, setFormPriceText] = useState('');
-  const [formUnitMode, setFormUnitMode] = useState<'base' | 'sub' | 'pack'>('base');
 
   // Bill Form state (Bill No., Date, Customer)
   const [billNumber, setBillNumber] = useState<string>('D1-000001');
@@ -138,21 +145,20 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   const loadProducts = useCallback(async () => {
     try {
       const db = await getDatabase();
+      await db.syncState.repairCountersFromPulled().catch(() => {});
       const service = await getPosService();
       const custService = new CustomerService(db);
-      const [prods, deviceCode, billSeqStr, customerList, packs, savedLayout] = await Promise.all([
+      const [prods, deviceCode, billSeqStr, customerList, savedLayout] = await Promise.all([
         service.getFrequentProducts(24),
         db.syncState.getDeviceCode(),
         db.syncState.get('bill_seq'),
         custService.getCustomers(),
-        getAllProductPacks(db),
         db.syncState.get('sales_layout_mode'),
       ]);
       const nextSeq = (parseInt(billSeqStr ?? '0', 10) || 0) + 1;
       setFrequentProducts(prods);
       setBillNumber(`${deviceCode}-${String(nextSeq).padStart(6, '0')}`);
       setCustomers(customerList);
-      setProductPacks(packs);
       if (savedLayout === 'FORM' || savedLayout === 'CARDS') {
         setSalesLayout(savedLayout);
       }
@@ -204,21 +210,37 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   }, [searchQuery, getPosService]);
 
   const handleSelectProduct = useCallback(
-    (product: ProductWithStock) => {
+    (product: ProductWithStock, pickedUnit?: UnitOption) => {
       if (product.stock_milli <= 0) {
         Alert.alert('Out of Stock', `${product.name} has 0 stock. Stock cannot go negative.`);
         return;
       }
-      const existing = cartItems.find((c) => c.productId === product.id);
-      const stepMilli = 1000;
-      if (existing && existing.qtyMilli + stepMilli > product.stock_milli) {
-        const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
-        Alert.alert('Insufficient Stock', `Only ${avail} ${product.unit} of ${product.name} available.`);
+      const availableUnits = unitsFor(product);
+      const preferredId = pickedUnit ? pickedUnit.id : lastUsedUnitByProduct[product.id];
+      const unit =
+        pickedUnit ??
+        availableUnits.find((u) => u.id === preferredId) ??
+        availableUnits[0]!;
+
+      let addBase: number;
+      try {
+        addBase = toBaseMilli(1000, unit.factorMilli);
+      } catch {
+        Alert.alert('Invalid Unit', 'Unit conversion factor is invalid.');
         return;
       }
-      addItem(product);
+      const inCart = baseQtyForProduct(product.id);
+      if (inCart + addBase > product.stock_milli) {
+        Alert.alert(
+          'Insufficient Stock',
+          `Only ${formatMixedStock(product.stock_milli, product.unit, product.units ?? [])} of ${product.name} available.`,
+        );
+        return;
+      }
+      setLastUsedUnitByProduct((prev) => ({ ...prev, [product.id]: unit.id }));
+      addItem(product, 1000, unit);
     },
-    [addItem, cartItems],
+    [addItem, baseQtyForProduct, lastUsedUnitByProduct],
   );
 
   const handleClearCartPrompt = useCallback(() => {
@@ -326,6 +348,10 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
             productId: item.productId,
             qtyMilli: item.qtyMilli,
             unitPricePaise: unitPrice,
+            unitId: item.unitId,
+            unitName: item.unitName,
+            unitFactorMilli: item.unitFactorMilli,
+            baseQtyMilli: item.baseQtyMilli,
           };
         }),
       });
@@ -360,62 +386,78 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
   }, [salesLayout]);
 
   const handleSelectFormProduct = useCallback((prod: ProductWithStock) => {
+    const unitList = unitsFor(prod);
+    const defaultUnit = unitList[0]!;
     setSelectedFormProduct(prod);
+    setSelectedFormUnitId(defaultUnit.id);
     setFormQtyText('1');
     setFormPriceText(
-      (prod.price_paise / 100).toFixed(prod.price_paise % 100 === 0 ? 0 : 2),
+      (defaultUnit.pricePaise / 100).toFixed(defaultUnit.pricePaise % 100 === 0 ? 0 : 2),
     );
-    setFormUnitMode('base');
     setSearchQuery('');
   }, []);
 
+  const selectedFormUnit = useMemo<UnitOption | null>(() => {
+    if (!selectedFormProduct) return null;
+    const list = unitsFor(selectedFormProduct);
+    return list.find((u) => u.id === selectedFormUnitId) ?? list[0]!;
+  }, [selectedFormProduct, selectedFormUnitId]);
+
+  const handleSelectFormUnit = useCallback((unit: UnitOption) => {
+    setSelectedFormUnitId(unit.id);
+    setFormPriceText(
+      (unit.pricePaise / 100).toFixed(unit.pricePaise % 100 === 0 ? 0 : 2),
+    );
+  }, []);
+
   const handleAddFormProductToBill = useCallback(() => {
-    if (!selectedFormProduct) return;
-    const qtyNum = parseFloat(formQtyText);
-    if (isNaN(qtyNum) || qtyNum <= 0) {
-      Alert.alert('Invalid Quantity', 'Please enter a valid quantity greater than 0.');
+    if (!selectedFormProduct || !selectedFormUnit) return;
+    let qtyMilli: number;
+    try {
+      qtyMilli = parseQtyToMilli(formQtyText);
+    } catch (err: any) {
+      Alert.alert('Invalid Quantity', err?.message || 'Please enter a valid quantity.');
       return;
     }
 
-    const pack = productPacks[selectedFormProduct.id];
-    let factor = 1000;
-    if (formUnitMode === 'sub' && (selectedFormProduct.unit === 'kg' || selectedFormProduct.unit === 'l')) {
-      factor = 1;
-    } else if (formUnitMode === 'pack' && pack) {
-      factor = pack.pack_qty_milli;
-    }
-    const qtyMilli = Math.round(qtyNum * factor);
-    if (qtyMilli <= 0) {
-      Alert.alert('Invalid Quantity', 'Quantity must be greater than 0.');
+    let baseQtyMilli: number;
+    try {
+      baseQtyMilli = toBaseMilli(qtyMilli, selectedFormUnit.factorMilli);
+    } catch {
+      Alert.alert('Invalid Fraction', 'Quantity cannot produce a fractional base unit.');
       return;
     }
 
-    const existingQty = cartItems.find((i) => i.productId === selectedFormProduct.id)?.qtyMilli ?? 0;
-    if (selectedFormProduct.stock_milli < existingQty + qtyMilli) {
-      const avail = Number((selectedFormProduct.stock_milli / 1000).toFixed(3));
+    const inCartBase = baseQtyForProduct(selectedFormProduct.id);
+    if (selectedFormProduct.stock_milli < inCartBase + baseQtyMilli) {
       Alert.alert(
         'Insufficient Stock',
-        `${selectedFormProduct.name} only has ${avail} ${selectedFormProduct.unit} left.`,
+        `${selectedFormProduct.name} only has ${formatMixedStock(
+          selectedFormProduct.stock_milli,
+          selectedFormProduct.unit,
+          selectedFormProduct.units ?? [],
+        )} left.`,
       );
       return;
     }
 
-    addItem(selectedFormProduct, qtyMilli);
+    addItem(selectedFormProduct, qtyMilli, selectedFormUnit);
+    const lineKey = `${selectedFormProduct.id}:${selectedFormUnit.id ?? 'base'}`;
     if (canEditPrice) {
       const parsedPrice = parseFloat(formPriceText);
       if (!isNaN(parsedPrice) && parsedPrice >= 0) {
-        updateItemPrice(selectedFormProduct.id, Math.round(parsedPrice * 100));
+        updateItemPrice(lineKey, Math.round(parsedPrice * 100));
       }
     }
     setSelectedFormProduct(null);
+    setSelectedFormUnitId(null);
     setFormQtyText('1');
   }, [
     selectedFormProduct,
+    selectedFormUnit,
     formQtyText,
     formPriceText,
-    formUnitMode,
-    productPacks,
-    cartItems,
+    baseQtyForProduct,
     addItem,
     canEditPrice,
     updateItemPrice,
@@ -485,7 +527,9 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
           <View style={styles.tileBottomRow}>
             <Text style={styles.tilePrice}>₹{priceRupees}</Text>
             <Text style={[styles.tileStock, isOut && styles.tileStockOut]} numberOfLines={1}>
-              {stockUnits} {item.unit}
+              {item.units && item.units.length > 0
+                ? formatMixedStock(item.stock_milli, item.unit, item.units)
+                : `${stockUnits} ${item.unit}`}
             </Text>
           </View>
         </TactilePressable>
@@ -708,43 +752,32 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                 </TouchableOpacity>
               </View>
 
-              {/* Multi-unit selector */}
-              <View style={styles.formUnitRow}>
-                <TouchableOpacity
-                  style={[styles.formUnitChip, formUnitMode === 'base' && styles.formUnitChipActive]}
-                  onPress={() => setFormUnitMode('base')}
-                >
-                  <Text style={[styles.formUnitText, formUnitMode === 'base' && styles.formUnitTextActive]}>
-                    {selectedFormProduct.unit}
-                  </Text>
-                </TouchableOpacity>
-                {selectedFormProduct.unit === 'kg' || selectedFormProduct.unit === 'l' ? (
-                  <TouchableOpacity
-                    style={[styles.formUnitChip, formUnitMode === 'sub' && styles.formUnitChipActive]}
-                    onPress={() => setFormUnitMode('sub')}
-                  >
-                    <Text style={[styles.formUnitText, formUnitMode === 'sub' && styles.formUnitTextActive]}>
-                      {selectedFormProduct.unit === 'kg' ? 'g' : 'ml'}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-                {productPacks[selectedFormProduct.id] ? (
-                  <TouchableOpacity
-                    style={[styles.formUnitChip, formUnitMode === 'pack' && styles.formUnitChipActive]}
-                    onPress={() => setFormUnitMode('pack')}
-                  >
-                    <Text style={[styles.formUnitText, formUnitMode === 'pack' && styles.formUnitTextActive]}>
-                      {productPacks[selectedFormProduct.id]!.pack_unit} (×
-                      {Number((productPacks[selectedFormProduct.id]!.pack_qty_milli / 1000).toFixed(2))}{' '}
-                      {selectedFormProduct.unit})
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+              {selectedFormProduct && unitsFor(selectedFormProduct).length > 1 ? (
+                <View style={styles.formUnitRow}>
+                  {unitsFor(selectedFormProduct).map((u) => {
+                    const active = u.id === (selectedFormUnit?.id ?? null);
+                    return (
+                      <TouchableOpacity
+                        key={u.id ?? 'base'}
+                        style={[styles.formUnitChip, active && styles.formUnitChipActive]}
+                        onPress={() => handleSelectFormUnit(u)}
+                      >
+                        <Text style={[styles.formUnitText, active && styles.formUnitTextActive]}>
+                          {u.id
+                            ? `${u.name} (×${Number((u.factorMilli / 1000).toFixed(3))})`
+                            : u.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
 
               <View style={styles.formInputsRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.formFieldLabel}>Quantity</Text>
+                  <Text style={styles.formFieldLabel}>
+                    Quantity ({selectedFormUnit?.name ?? selectedFormProduct.unit})
+                  </Text>
                   <TextInput
                     style={styles.formFieldInput}
                     value={formQtyText}
@@ -754,7 +787,9 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.formFieldLabel}>Price (₹ / {selectedFormProduct.unit})</Text>
+                  <Text style={styles.formFieldLabel}>
+                    Price (₹ / {selectedFormUnit?.name ?? selectedFormProduct.unit})
+                  </Text>
                   {canEditPrice ? (
                     <TextInput
                       style={styles.formFieldInput}
@@ -775,33 +810,43 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
                   <Text style={styles.formAddBtnText}>+ Add</Text>
                 </TouchableOpacity>
               </View>
+              {(() => {
+                if (!selectedFormUnit || selectedFormUnit.factorMilli === 1000) return null;
+                try {
+                  const qMilli = parseQtyToMilli(formQtyText);
+                  const baseMilli = toBaseMilli(qMilli, selectedFormUnit.factorMilli);
+                  return (
+                    <Text style={{ fontSize: 12, color: theme.colors.text.secondary, marginTop: 4 }}>
+                      = {Number((baseMilli / 1000).toFixed(3))} {selectedFormProduct.unit}
+                    </Text>
+                  );
+                } catch {
+                  return null;
+                }
+              })()}
             </View>
           ) : (
             <View style={styles.formSearchResults}>
               <Text style={styles.formSectionHeading}>
                 {searchQuery.trim() ? 'Matching Products' : 'Recent Products — Tap to Add'}
               </Text>
-              {displayedProducts.slice(0, 12).map((p) => {
-                const pack = productPacks[p.id];
-                return (
-                  <TouchableOpacity
-                    key={p.id}
-                    style={styles.formSearchRow}
-                    onPress={() => handleSelectFormProduct(p)}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.formSearchName}>{p.name}</Text>
-                      <Text style={styles.formSearchMeta}>
-                        Stock: {Number((p.stock_milli / 1000).toFixed(2))} {p.unit}
-                        {pack ? ` · 1 ${pack.pack_unit} = ${Number((pack.pack_qty_milli / 1000).toFixed(2))} ${p.unit}` : ''}
-                      </Text>
-                    </View>
-                    <Text style={styles.formSearchPrice}>
-                      ₹{(p.price_paise / 100).toFixed(p.price_paise % 100 === 0 ? 0 : 2)}/{p.unit}
+              {displayedProducts.slice(0, 12).map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={styles.formSearchRow}
+                  onPress={() => handleSelectFormProduct(p)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.formSearchName}>{p.name}</Text>
+                    <Text style={styles.formSearchMeta}>
+                      Stock: {formatMixedStock(p.stock_milli, p.unit, p.units ?? [])}
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                  </View>
+                  <Text style={styles.formSearchPrice}>
+                    ₹{(p.price_paise / 100).toFixed(p.price_paise % 100 === 0 ? 0 : 2)}/{p.unit}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
           )}
 
@@ -810,7 +855,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
               <Text style={styles.formSectionHeading}>Current Bill Items ({cartItems.length})</Text>
               {cartItems.map((item) => (
                 <CartItemRow
-                  key={item.productId}
+                  key={item.key}
                   item={item}
                   onIncrement={incrementQty}
                   onDecrement={decrementQty}
@@ -1033,7 +1078,7 @@ export function SellScreen({ onBack, onOpenAccount, onProceedToCheckout }: SellS
               ) : (
                 cartItems.map((item) => (
                   <CartItemRow
-                    key={item.productId}
+                    key={item.key}
                     item={item}
                     onIncrement={incrementQty}
                     onDecrement={decrementQty}

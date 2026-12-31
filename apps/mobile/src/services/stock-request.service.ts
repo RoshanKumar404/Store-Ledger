@@ -19,6 +19,10 @@ export interface SubmitStockRequestInput {
   deltaMilli: number;
   reason: StockRequestReason;
   note?: string | null;
+  entryUnitId?: string | null;
+  entryUnitName?: string | null;
+  entryFactorMilli?: number;
+  entryQtyMilli?: number;
 }
 
 export interface DecideStockRequestServiceInput {
@@ -53,6 +57,14 @@ export class StockRequestService {
       reason: input.reason,
       note: input.note?.trim() || null,
       requested_at: requestedAt,
+      ...(input.entryQtyMilli !== undefined && input.entryFactorMilli !== undefined
+        ? {
+            entry_unit_id: input.entryUnitId ?? null,
+            entry_unit_name: input.entryUnitName ?? null,
+            entry_factor_milli: input.entryFactorMilli,
+            entry_qty_milli: input.entryQtyMilli,
+          }
+        : {}),
     });
 
     let created!: StockRequestRow;
@@ -69,6 +81,10 @@ export class StockRequestService {
         reason: payload.reason,
         note: payload.note ?? null,
         requestedAt: payload.requested_at,
+        entryUnitId: input.entryUnitId ?? null,
+        entryUnitName: input.entryUnitName ?? null,
+        entryFactorMilli: input.entryFactorMilli ?? null,
+        entryQtyMilli: input.entryQtyMilli ?? null,
       });
 
       await txDb.outbox.enqueue({

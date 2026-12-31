@@ -66,7 +66,7 @@ export const CartItemRow = React.memo(function CartItemRow({
       const nextMilli =
         item.unit === 'pc' ? Math.round(parsed) * 1000 : Math.round(parsed * 1000);
       if (nextMilli > 0) {
-        onUpdateQty(item.productId, nextMilli);
+        onUpdateQty(item.key, nextMilli);
       }
     }
   };
@@ -81,7 +81,7 @@ export const CartItemRow = React.memo(function CartItemRow({
     setPriceText(cleaned);
     const parsed = parseFloat(cleaned);
     if (!Number.isNaN(parsed) && parsed >= 0) {
-      onUpdatePrice(item.productId, Math.round(parsed * 100));
+      onUpdatePrice(item.key, Math.round(parsed * 100));
     }
   };
 
@@ -101,12 +101,17 @@ export const CartItemRow = React.memo(function CartItemRow({
           <View style={styles.unitBadge}>
             <Text style={styles.unitBadgeText}>{item.unit.toUpperCase()}</Text>
           </View>
+          {item.unitFactorMilli !== 1000 ? (
+            <Text style={{ fontSize: 11, color: theme.colors.text.muted, marginLeft: 6 }}>
+              = {Number((item.baseQtyMilli / 1000).toFixed(3))} {item.baseUnit}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.priceCol}>
           <Text style={styles.lineTotalText}>₹{lineTotalRupees}</Text>
           <TouchableOpacity
-            onPress={() => onRemove(item.productId)}
+            onPress={() => onRemove(item.key)}
             style={styles.removeBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -148,7 +153,7 @@ export const CartItemRow = React.memo(function CartItemRow({
         <View style={styles.stepperContainer}>
           <TouchableOpacity
             style={styles.stepBtn}
-            onPress={() => onDecrement(item.productId)}
+            onPress={() => onDecrement(item.key)}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           >
@@ -168,7 +173,7 @@ export const CartItemRow = React.memo(function CartItemRow({
 
           <TouchableOpacity
             style={styles.stepBtn}
-            onPress={() => onIncrement(item.productId)}
+            onPress={() => onIncrement(item.key)}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           >

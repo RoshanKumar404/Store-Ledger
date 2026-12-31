@@ -74,6 +74,26 @@ export function serializeEntityRow(
       return serialized;
     }
 
+    case 'product_unit': {
+      const showPrice =
+        user.role === 'SALESMAN'
+          ? user.permissions.price_view !== false
+          : user.permissions.price_view === true;
+
+      const serialized: Record<string, unknown> = {
+        id: row.id,
+        product_id: row.product_id,
+        name: row.name,
+        factor_milli: row.factor_milli,
+        barcode: row.barcode,
+        archived_at: row.archived_at,
+      };
+      if (showPrice) {
+        serialized.price_paise = row.price_paise;
+      }
+      return serialized;
+    }
+
     case 'stock_level': {
       if (user.role === 'SALESMAN' && user.permissions.stock_view === false) {
         return null;

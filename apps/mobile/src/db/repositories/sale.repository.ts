@@ -15,7 +15,7 @@ import type {
   SalesSummaryRow,
   DailySalesDataPoint,
 } from './interfaces/sale.interface';
-import { calculateLineTotal, calculateSaleTotal, OP_TYPES } from '@kirana/shared';
+import { calculateLineTotal, calculateSaleTotal, toBaseMilli, OP_TYPES } from '@kirana/shared';
 import type { CreateSalePayload, SaleEditPayload } from '@kirana/shared';
 import { generateUuid } from '../utils/id-generator';
 
@@ -46,25 +46,31 @@ export class SaleRepository implements ISaleRepository {
     const opId = generateUuid();
     const soldAt = input.soldAt ?? Date.now();
 
-    // 1. Calculate line totals and grand sale total using shared half-up math
+    // 1. Calculate line totals and base quantities using shared integer math
     const processedItems = input.items.map((item) => {
       const lineTotalPaise = calculateLineTotal(item.qtyMilli, item.unitPricePaise);
+      const unitFactorMilli = item.unitFactorMilli ?? 1000;
+      const baseQtyMilli = item.baseQtyMilli ?? toBaseMilli(item.qtyMilli, unitFactorMilli);
       return {
         id: generateUuid(),
         productId: item.productId,
         qtyMilli: item.qtyMilli,
         unitPricePaise: item.unitPricePaise,
         lineTotalPaise,
+        unitId: item.unitId ?? null,
+        unitName: item.unitName ?? '',
+        unitFactorMilli,
+        baseQtyMilli,
       };
     });
 
     const totalPaise = calculateSaleTotal(processedItems);
 
-    // 2. Prepare stock movements and optional ledger entry
+    // 2. Prepare stock movements (in base units) and optional ledger entry
     const stockMovements = processedItems.map((item) => ({
       id: generateUuid(),
       product_id: item.productId,
-      delta_milli: -item.qtyMilli,
+      delta_milli: -item.baseQtyMilli,
       reason: 'SALE' as const,
       ref_id: saleId,
       at: soldAt,
@@ -98,6 +104,10 @@ export class SaleRepository implements ISaleRepository {
         qty_milli: i.qtyMilli,
         unit_price_paise: i.unitPricePaise,
         line_total_paise: i.lineTotalPaise,
+        unit_id: i.unitId,
+        unit_name: i.unitName,
+        unit_factor_milli: i.unitFactorMilli,
+        base_qty_milli: i.baseQtyMilli,
       })),
       movements: stockMovements,
       ledger_entry: ledgerEntry,
@@ -116,7 +126,20 @@ export class SaleRepository implements ISaleRepository {
       const seqRow = await tx.getFirstAsync<{ value: string }>(
         `SELECT value FROM sync_state WHERE key = 'bill_seq';`,
       );
-      const nextSeq = (parseInt(seqRow?.value ?? '0', 10) || 0) + 1;
+      const prefix = `${deviceCode}-`;
+      const existingBills = await tx.getAllAsync<{ bill_no: string }>(
+        `SELECT bill_no FROM sale WHERE bill_no LIKE ?;`,
+        [`${prefix}%`],
+      );
+      let maxExistingSeq = 0;
+      for (const b of existingBills) {
+        const suffix = b.bill_no.slice(prefix.length);
+        if (/^[0-9]+$/.test(suffix)) {
+          const n = parseInt(suffix, 10);
+          if (n > maxExistingSeq) maxExistingSeq = n;
+        }
+      }
+      const nextSeq = Math.max(parseInt(seqRow?.value ?? '0', 10) || 0, maxExistingSeq) + 1;
       allocatedBillNo = `${deviceCode}-${String(nextSeq).padStart(6, '0')}`;
       await tx.runAsync(
         `INSERT INTO sync_state (key, value) VALUES ('bill_seq', ?)
@@ -125,10 +148,10 @@ export class SaleRepository implements ISaleRepository {
       );
       outboxPayload.sale.bill_no = allocatedBillNo;
 
-      // 4.0b Enforce non-negative stock invariant for every sold item
+      // 4.0b Enforce non-negative stock invariant (in base units) for every sold item
       const qtyByProduct = new Map<string, number>();
       for (const item of processedItems) {
-        qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.qtyMilli);
+        qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.baseQtyMilli);
       }
       for (const [productId, requiredQty] of qtyByProduct.entries()) {
         const prodRow = await tx.getFirstAsync<{ name: string }>(
@@ -170,8 +193,11 @@ export class SaleRepository implements ISaleRepository {
       for (const item of processedItems) {
         await tx.runAsync(
           `
-          INSERT INTO sale_item (id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
-          VALUES (?, ?, ?, ?, ?, ?);
+          INSERT INTO sale_item (
+            id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise,
+            unit_id, unit_name, unit_factor_milli, base_qty_milli
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
           `,
           [
             item.id,
@@ -180,6 +206,10 @@ export class SaleRepository implements ISaleRepository {
             item.qtyMilli,
             item.unitPricePaise,
             item.lineTotalPaise,
+            item.unitId,
+            item.unitName,
+            item.unitFactorMilli,
+            item.baseQtyMilli,
           ],
         );
       }
@@ -271,7 +301,9 @@ export class SaleRepository implements ISaleRepository {
     return rows.map((r) => r.product_id);
   }
 
-  async getSalesSummaryBetween(startMs: number, endMs: number): Promise<SalesSummaryRow> {
+  async getSalesSummaryBetween(startMs: number, endMs: number, ownerId?: string): Promise<SalesSummaryRow> {
+    const ownerClause = ownerId ? 'OR sale.created_by = ?' : '';
+    const params: unknown[] = ownerId ? [startMs, endMs, ownerId] : [startMs, endMs];
     const row = await this.driver.getFirstAsync<{
       total_paise: number;
       sales_count: number;
@@ -290,9 +322,15 @@ export class SaleRepository implements ISaleRepository {
       WHERE sold_at >= ? AND sold_at <= ?
         AND NOT EXISTS (
           SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VOIDED'
+        )
+        AND (
+          EXISTS (SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VERIFIED')
+          OR sale.created_by = 'owner'
+          OR EXISTS (SELECT 1 FROM user_directory ud WHERE ud.id = sale.created_by AND ud.role = 'OWNER')
+          ${ownerClause}
         );
       `,
-      [startMs, endMs],
+      params,
     );
 
     return {
@@ -304,7 +342,13 @@ export class SaleRepository implements ISaleRepository {
     };
   }
 
-  async getDailySalesBetween(startMs: number, endMs: number): Promise<DailySalesDataPoint[]> {
+  async getDailySalesBetween(
+    startMs: number,
+    endMs: number,
+    ownerId?: string,
+  ): Promise<DailySalesDataPoint[]> {
+    const ownerClause = ownerId ? 'OR sale.created_by = ?' : '';
+    const params: unknown[] = ownerId ? [startMs, endMs, ownerId] : [startMs, endMs];
     const rows = await this.driver.getAllAsync<{
       day_str: string;
       total_paise: number;
@@ -320,10 +364,16 @@ export class SaleRepository implements ISaleRepository {
         AND NOT EXISTS (
           SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VOIDED'
         )
+        AND (
+          EXISTS (SELECT 1 FROM sale_review r WHERE r.sale_id = sale.id AND r.decision = 'VERIFIED')
+          OR sale.created_by = 'owner'
+          OR EXISTS (SELECT 1 FROM user_directory ud WHERE ud.id = sale.created_by AND ud.role = 'OWNER')
+          ${ownerClause}
+        )
       GROUP BY day_str
       ORDER BY day_str ASC;
       `,
-      [startMs, endMs],
+      params,
     );
 
     return rows.map((r) => {

@@ -2,6 +2,10 @@ export interface SaleItemInput {
   productId: string;
   qtyMilli: number;
   unitPricePaise: number;
+  unitId?: string | null;
+  unitName?: string;
+  unitFactorMilli?: number;
+  baseQtyMilli?: number;
 }
 
 export interface CheckoutInput {
@@ -117,8 +121,8 @@ export interface ISaleRepository {
   findById(id: string): Promise<SaleWithItems | null>;
   findRecent(limit?: number): Promise<SaleRow[]>;
   getFrequentProductIds(limit?: number): Promise<string[]>;
-  getSalesSummaryBetween(startMs: number, endMs: number): Promise<SalesSummaryRow>;
-  getDailySalesBetween(startMs: number, endMs: number): Promise<DailySalesDataPoint[]>;
+  getSalesSummaryBetween(startMs: number, endMs: number, ownerId?: string): Promise<SalesSummaryRow>;
+  getDailySalesBetween(startMs: number, endMs: number, ownerId?: string): Promise<DailySalesDataPoint[]>;
   queryBillsPage(filter: BillsPageFilter): Promise<BillsListRow[]>;
   getCustomerPurchaseSummary(customerId: string, createdBy?: string): Promise<CustomerPurchaseSummary>;
   getCustomerTopProducts(customerId: string, limit?: number): Promise<CustomerTopProductRow[]>;
