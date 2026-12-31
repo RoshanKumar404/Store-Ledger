@@ -3,6 +3,7 @@ import { generateUuid } from '../db/utils/id-generator';
 import {
   AddStockPayloadSchema,
   StockCountPayloadSchema,
+  LIMITS,
   type AddStockPayload,
   type StockCountPayload,
 } from '@kirana/shared';
@@ -19,6 +20,7 @@ export interface AddStockInput {
   productId: string;
   deltaMilli: number;
   reason?: 'PURCHASE' | 'ADJUSTMENT';
+  purchaseTotalPaise?: number;
   createdBy?: string;
   at?: number;
   entry?: AddStockEntryMeta;
@@ -67,6 +69,18 @@ export class StockService {
     const movementAt = input.at ?? Date.now();
     const createdBy = input.createdBy || 'owner';
     const reason = input.reason ?? 'PURCHASE';
+    if (
+      input.purchaseTotalPaise !== undefined &&
+      (!Number.isSafeInteger(input.purchaseTotalPaise) ||
+        input.purchaseTotalPaise < 0 ||
+        input.purchaseTotalPaise > LIMITS.MAX_PRICE_PAISE)
+    ) {
+      throw new Error('Purchase total must be between ₹0 and ₹10,00,000.00');
+    }
+    const unitCostPaise =
+      reason === 'PURCHASE' && input.purchaseTotalPaise !== undefined
+        ? Math.round((input.purchaseTotalPaise * 1000) / input.deltaMilli)
+        : undefined;
 
     // 1. Validate payload against shared contract schema
     const payload: AddStockPayload = AddStockPayloadSchema.parse({
@@ -75,6 +89,7 @@ export class StockService {
       delta_milli: input.deltaMilli,
       reason,
       at: movementAt,
+      ...(unitCostPaise !== undefined ? { unit_cost_paise: unitCostPaise } : {}),
       ...(input.entry
         ? {
             entry_unit_id: input.entry.unitId,
@@ -129,15 +144,29 @@ export class StockService {
     }
 
     const opId = generateUuid();
+    const countedAt = Date.now();
 
     // 1. Validate payload against shared contract schema
     const payload: StockCountPayload = StockCountPayloadSchema.parse({
       productId: input.productId,
       countedMilli: input.countedMilli,
+      movementId: opId,
     });
 
     // 2. Commit outbox enqueue atomically
     await this.db.withExclusiveTransaction(async (txDb) => {
+      const currentMilli = await txDb.stock.getCurrentStockMilli(input.productId);
+      const deltaMilli = input.countedMilli - currentMilli;
+      if (deltaMilli !== 0) {
+        await txDb.stock.recordMovement({
+          id: opId,
+          product_id: input.productId,
+          created_by: 'owner',
+          delta_milli: deltaMilli,
+          reason: 'COUNT',
+          at: countedAt,
+        });
+      }
       await txDb.outbox.enqueue({
         op_id: opId,
         type: 'STOCK_COUNT',

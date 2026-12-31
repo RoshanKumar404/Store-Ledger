@@ -27,7 +27,6 @@ import { serializeEntityRow, type UserAuthContext } from '../sync/serializers.js
 
 const PRODUCT_ALLOWLIST: Record<string, string> = {
   name: 'name',
-  unit: 'unit',
   price_paise: 'price_paise',
   low_stock_milli: 'low_stock_milli',
   barcode: 'barcode',
@@ -252,6 +251,56 @@ async function applyOp(
         return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.TOTAL_MISMATCH };
       }
 
+      const expectedMovementByProduct = new Map<string, number>();
+      for (const item of items) {
+        const factorMilli = item.unit_factor_milli ?? 1000;
+        let baseQtyMilli: number;
+        try {
+          baseQtyMilli = toBaseMilli(item.qty_milli, factorMilli);
+        } catch {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        if (item.base_qty_milli !== undefined && item.base_qty_milli !== baseQtyMilli) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        const productUnitRes = await client.query<{ unit: string }>(
+          'SELECT unit FROM product WHERE shop_id = $1 AND id = $2',
+          [shopId, item.product_id],
+        );
+        if (
+          productUnitRes.rows[0] &&
+          ['pc', 'pkt', 'box', 'bottle'].includes(productUnitRes.rows[0].unit) &&
+          baseQtyMilli % 1000 !== 0
+        ) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        expectedMovementByProduct.set(
+          item.product_id,
+          (expectedMovementByProduct.get(item.product_id) ?? 0) + baseQtyMilli,
+        );
+      }
+      const receivedMovementByProduct = new Map<string, number>();
+      for (const movement of movements) {
+        if (movement.reason !== 'SALE' || (movement.ref_id && movement.ref_id !== sale.id)) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        receivedMovementByProduct.set(
+          movement.product_id,
+          (receivedMovementByProduct.get(movement.product_id) ?? 0) + movement.delta_milli,
+        );
+      }
+      for (const productId of new Set([
+        ...expectedMovementByProduct.keys(),
+        ...receivedMovementByProduct.keys(),
+      ])) {
+        if (
+          (receivedMovementByProduct.get(productId) ?? 0) !==
+          -(expectedMovementByProduct.get(productId) ?? 0)
+        ) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+      }
+
       // 0. Validate bill_no prefix & uniqueness (§BE-37)
       if (sale.bill_no) {
         const devRes = await client.query<{ device_code: string; retired: boolean }>(
@@ -416,6 +465,43 @@ async function applyOp(
 
     case OP_TYPES.ADD_STOCK: {
       const s = op.payload;
+      let stockBeforeMilli = 0;
+      let previousAverageCostPaise = 0;
+      if (s.unit_cost_paise !== undefined) {
+        const stockRes = await client.query<{ stock_milli: string }>(
+          `SELECT COALESCE(SUM(m.delta_milli), 0) AS stock_milli
+           FROM stock_movement m
+           WHERE m.shop_id = $1 AND m.product_id = $2
+             AND NOT EXISTS (
+               SELECT 1 FROM movement_review r
+               WHERE r.shop_id = m.shop_id AND r.movement_id = m.id AND r.decision = 'REJECTED'
+             )`,
+          [shopId, s.product_id],
+        );
+        stockBeforeMilli = Number(stockRes.rows[0]?.stock_milli ?? 0);
+        const costRes = await client.query<{ avg_cost_paise: string }>(
+          'SELECT avg_cost_paise FROM product_cost WHERE shop_id = $1 AND product_id = $2',
+          [shopId, s.product_id],
+        );
+        previousAverageCostPaise = Number(costRes.rows[0]?.avg_cost_paise ?? 0);
+      }
+      if (s.entry_unit_id) {
+        const unitRes = await client.query<{
+          product_id: string;
+          factor_milli: number;
+          archived_at: Date | null;
+        }>(
+          'SELECT product_id, factor_milli, archived_at FROM product_unit WHERE shop_id = $1 AND id = $2',
+          [shopId, s.entry_unit_id],
+        );
+        const unitRow = unitRes.rows[0];
+        if (!unitRow || unitRow.product_id !== s.product_id || unitRow.archived_at !== null) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        if (s.entry_factor_milli === undefined || s.entry_factor_milli !== unitRow.factor_milli) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+      }
       if (s.entry_qty_milli !== undefined && s.entry_factor_milli !== undefined) {
         let computedBase: number;
         try {
@@ -426,6 +512,17 @@ async function applyOp(
         if (s.delta_milli !== computedBase) {
           return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
         }
+      }
+      const productUnitRes = await client.query<{ unit: string }>(
+        'SELECT unit FROM product WHERE shop_id = $1 AND id = $2',
+        [shopId, s.product_id],
+      );
+      if (
+        productUnitRes.rows[0] &&
+        ['pc', 'pkt', 'box', 'bottle'].includes(productUnitRes.rows[0].unit) &&
+        s.delta_milli % 1000 !== 0
+      ) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
       }
       await client.query(
         `INSERT INTO stock_movement (
@@ -449,11 +546,39 @@ async function applyOp(
       );
       await appendChangeLog(client, shopId, 'stock_movement', s.id, op.opId);
       await updateStockLevelProjection(client, shopId, s.product_id, s.delta_milli, op.opId);
+      if (s.unit_cost_paise !== undefined) {
+        const averageCostPaise = calculateMovingAverageCost(
+          stockBeforeMilli,
+          previousAverageCostPaise,
+          s.delta_milli,
+          s.unit_cost_paise,
+        );
+        await client.query(
+          `INSERT INTO product_cost (shop_id, product_id, avg_cost_paise, last_cost_paise)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (shop_id, product_id)
+           DO UPDATE SET avg_cost_paise = EXCLUDED.avg_cost_paise,
+                         last_cost_paise = EXCLUDED.last_cost_paise`,
+          [shopId, s.product_id, averageCostPaise, s.unit_cost_paise],
+        );
+        await appendChangeLog(client, shopId, 'product_cost', s.product_id, op.opId);
+      }
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
     }
 
     case OP_TYPES.STOCK_COUNT: {
       const { productId, countedMilli } = op.payload;
+      const productUnitRes = await client.query<{ unit: string }>(
+        'SELECT unit FROM product WHERE shop_id = $1 AND id = $2',
+        [shopId, productId],
+      );
+      if (
+        productUnitRes.rows[0] &&
+        ['pc', 'pkt', 'box', 'bottle'].includes(productUnitRes.rows[0].unit) &&
+        countedMilli % 1000 !== 0
+      ) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+      }
       const sumRes = await client.query<{ current_milli: string }>(
         `SELECT COALESCE(SUM(m.delta_milli), 0) AS current_milli
          FROM stock_movement m
@@ -467,7 +592,7 @@ async function applyOp(
       const currentMilli = Number(sumRes.rows[0]?.current_milli ?? 0);
       const deltaMilli = countedMilli - currentMilli;
       if (deltaMilli !== 0) {
-        const movementId = crypto.randomUUID();
+        const movementId = op.payload.movementId ?? crypto.randomUUID();
         await client.query(
           `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, at)
            VALUES ($1, $2, $3, $4, $5, 'COUNT', now())`,
@@ -851,17 +976,42 @@ async function applyOp(
       }
 
       // 1. Compute per-product stock delta (oldQty - newQty)
-      const oldItemsRes = await client.query<{ product_id: string; qty_milli: string }>(
-        'SELECT product_id, qty_milli FROM sale_item WHERE shop_id = $1 AND sale_id = $2',
+      const oldItemsRes = await client.query<{
+        product_id: string;
+        qty_milli: string;
+        unit_factor_milli: number;
+        base_qty_milli: string | null;
+      }>(
+        `SELECT product_id, qty_milli, unit_factor_milli, base_qty_milli
+         FROM sale_item WHERE shop_id = $1 AND sale_id = $2`,
         [shopId, se.sale_id],
       );
       const oldQtyByProd = new Map<string, number>();
       for (const row of oldItemsRes.rows) {
-        oldQtyByProd.set(row.product_id, (oldQtyByProd.get(row.product_id) ?? 0) + Number(row.qty_milli));
+        const baseQtyMilli = row.base_qty_milli
+          ? Number(row.base_qty_milli)
+          : toBaseMilli(Number(row.qty_milli), row.unit_factor_milli ?? 1000);
+        oldQtyByProd.set(
+          row.product_id,
+          (oldQtyByProd.get(row.product_id) ?? 0) + baseQtyMilli,
+        );
       }
       const newQtyByProd = new Map<string, number>();
       for (const item of se.items) {
-        newQtyByProd.set(item.product_id, (newQtyByProd.get(item.product_id) ?? 0) + item.qty_milli);
+        const factorMilli = item.unit_factor_milli ?? 1000;
+        let baseQtyMilli: number;
+        try {
+          baseQtyMilli = toBaseMilli(item.qty_milli, factorMilli);
+        } catch {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        if (item.base_qty_milli !== undefined && item.base_qty_milli !== baseQtyMilli) {
+          return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+        }
+        newQtyByProd.set(
+          item.product_id,
+          (newQtyByProd.get(item.product_id) ?? 0) + baseQtyMilli,
+        );
       }
 
       const allProdIds = new Set([...oldQtyByProd.keys(), ...newQtyByProd.keys()]);
@@ -928,10 +1078,26 @@ async function applyOp(
 
       await client.query('DELETE FROM sale_item WHERE shop_id = $1 AND sale_id = $2', [shopId, se.sale_id]);
       for (const item of se.items) {
+        const factorMilli = item.unit_factor_milli ?? 1000;
+        const baseQtyMilli = item.base_qty_milli ?? toBaseMilli(item.qty_milli, factorMilli);
         await client.query(
-          `INSERT INTO sale_item (id, shop_id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [item.id, shopId, se.sale_id, item.product_id, item.qty_milli, item.unit_price_paise, item.line_total_paise],
+          `INSERT INTO sale_item (
+             id, shop_id, sale_id, product_id, qty_milli, unit_price_paise, line_total_paise,
+             unit_id, unit_name, unit_factor_milli, base_qty_milli
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            item.id,
+            shopId,
+            se.sale_id,
+            item.product_id,
+            item.qty_milli,
+            item.unit_price_paise,
+            item.line_total_paise,
+            item.unit_id ?? null,
+            item.unit_name ?? '',
+            factorMilli,
+            baseQtyMilli,
+          ],
         );
         await appendChangeLog(client, shopId, 'sale_item', item.id, op.opId);
       }
