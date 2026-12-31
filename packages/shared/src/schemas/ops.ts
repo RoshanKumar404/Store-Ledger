@@ -145,7 +145,19 @@ export const SaleItemSchema = z
     unit_factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
     base_qty_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (item) => {
+      if (item.base_qty_milli === undefined) return true;
+      const factor = item.unit_factor_milli ?? 1000;
+      try {
+        return item.base_qty_milli === toBaseMilli(item.qty_milli, factor);
+      } catch {
+        return false;
+      }
+    },
+    { message: 'base_qty_milli must equal toBaseMilli(qty_milli, unit_factor_milli)' },
+  );
 
 export type SaleItem = z.infer<typeof SaleItemSchema>;
 
@@ -249,6 +261,7 @@ export const AddStockPayloadSchema = z
     delta_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI),
     reason: z.enum(['PURCHASE', 'ADJUSTMENT']).default('PURCHASE'),
     at: z.number().int(),
+    unit_cost_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE).optional(),
     entry_unit_id: z.string().uuid().nullable().optional(),
     entry_unit_name: z.string().trim().max(32).nullable().optional(),
     entry_factor_milli: z.number().int().positive().max(LIMITS.MAX_QUANTITY_MILLI).optional(),
@@ -266,7 +279,10 @@ export const AddStockPayloadSchema = z
       }
     },
     { message: 'delta_milli must equal toBaseMilli(entry_qty_milli, entry_factor_milli)' },
-  );
+  )
+  .refine((d) => d.unit_cost_paise === undefined || d.reason === 'PURCHASE', {
+    message: 'unit_cost_paise is only valid for stock purchases',
+  });
 
 export type AddStockPayload = z.infer<typeof AddStockPayloadSchema>;
 
@@ -274,6 +290,7 @@ export const StockCountPayloadSchema = z
   .object({
     productId: z.string().uuid(),
     countedMilli: z.number().int().nonnegative().max(LIMITS.MAX_QUANTITY_MILLI),
+    movementId: z.string().uuid().optional(),
   })
   .strict();
 

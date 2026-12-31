@@ -23,6 +23,12 @@ export function unitsFor(product: {
   ];
 }
 
+export const COUNTABLE_BASE_UNITS = new Set(['pc', 'pkt', 'box', 'bottle']);
+
+export function isCountableUnit(unit: string): boolean {
+  return COUNTABLE_BASE_UNITS.has(unit.trim().toLowerCase());
+}
+
 /**
  * String-based quantity parser avoiding float surprises.
  * Rejects empty, negative, non-numeric, or > 3 decimal places.
@@ -44,10 +50,28 @@ export function parseQtyToMilli(raw: string): number {
 }
 
 /**
- * Converts a milli-quantity in a sold/entered unit into base milli-units.
- * Throws 'UNIT_FRACTION' if the result is not a whole number of base milli-units.
+ * Parses an optional quantity box (empty string -> 0, "0" -> 0, otherwise same rules as parseQtyToMilli).
  */
-export function toBaseMilli(qtyMilli: number, factorMilli: number): number {
+export function parseOptionalQtyToMilli(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  if (!/^\d+(\.\d{1,3})?$/.test(trimmed)) {
+    throw new Error('Enter a valid quantity with up to 3 decimal places');
+  }
+  const [wholeStr, fracStr = ''] = trimmed.split('.');
+  const milli = Number(wholeStr) * 1000 + Number(fracStr.padEnd(3, '0'));
+  if (!Number.isSafeInteger(milli) || milli < 0) {
+    throw new Error('Quantity is invalid');
+  }
+  return milli;
+}
+
+/**
+ * Converts a milli-quantity in a sold/entered unit into base milli-units.
+ * Throws 'UNIT_FRACTION' if the result is not a whole number of base milli-units,
+ * or if baseUnit is countable and the result is not a whole base unit (multiple of 1000).
+ */
+export function toBaseMilli(qtyMilli: number, factorMilli: number, baseUnit?: string): number {
   if (!Number.isSafeInteger(qtyMilli) || !Number.isSafeInteger(factorMilli) || factorMilli <= 0) {
     throw new Error('UNIT_FRACTION');
   }
@@ -55,7 +79,11 @@ export function toBaseMilli(qtyMilli: number, factorMilli: number): number {
   if (!Number.isSafeInteger(prod) || prod % 1000 !== 0) {
     throw new Error('UNIT_FRACTION');
   }
-  return prod / 1000;
+  const baseMilli = prod / 1000;
+  if (baseUnit && isCountableUnit(baseUnit) && baseMilli % 1000 !== 0) {
+    throw new Error('UNIT_FRACTION');
+  }
+  return baseMilli;
 }
 
 /**
