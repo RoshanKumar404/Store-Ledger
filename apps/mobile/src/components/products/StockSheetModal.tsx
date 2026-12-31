@@ -18,15 +18,15 @@ import * as FileSystem from 'expo-file-system';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { StockService } from '../../services/stock.service';
-import { ProductService } from '../../services/product.service';
 import { StockRequestService } from '../../services/stock-request.service';
 import { runSyncCycle } from '../../services/sync.service';
 import { useSessionStore } from '../../store/session.store';
 import { useCan } from '../../hooks/useCan';
 import {
   unitsFor,
-  parseQtyToMilli,
+  parseOptionalQtyToMilli,
   toBaseMilli,
+  isCountableUnit,
   formatMixedStock,
   type StockRequestReason,
   type UnitOption,
@@ -42,6 +42,19 @@ interface StockSheetModalProps {
 
 type SheetTab = 'STOCK_IN' | 'STOCK_COUNT';
 
+function parseCountQtyToMilli(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^\d+(\.\d{1,3})?$/.test(trimmed)) {
+    throw new Error('Enter a quantity with up to 3 decimal places');
+  }
+  const [wholePart, fractionPart = ''] = trimmed.split('.');
+  const milli = Number(wholePart) * 1000 + Number(fractionPart.padEnd(3, '0'));
+  if (!Number.isSafeInteger(milli)) {
+    throw new Error('Quantity is too large');
+  }
+  return milli;
+}
+
 export function StockSheetModal({
   visible,
   product,
@@ -49,8 +62,8 @@ export function StockSheetModal({
   onSuccess,
 }: StockSheetModalProps) {
   const [activeTab, setActiveTab] = useState<SheetTab>('STOCK_IN');
-  const [selectedUnit, setSelectedUnit] = useState<string>('pc');
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [packQty, setPackQty] = useState('');
   const [stockInQty, setStockInQty] = useState('');
   const [stockInReason, setStockInReason] = useState<'PURCHASE' | 'ADJUSTMENT'>('PURCHASE');
   const [requestDirection, setRequestDirection] = useState<'ADD' | 'REMOVE'>('ADD');
@@ -69,8 +82,9 @@ export function StockSheetModal({
   useEffect(() => {
     if (visible && product) {
       setActiveTab('STOCK_IN');
-      setSelectedUnit(product.unit);
-      setSelectedUnitId(null);
+      const firstPack = (product.units ?? []).find((u) => !u.archivedAt && u.factorMilli > 1000);
+      setSelectedUnitId(firstPack?.id ?? null);
+      setPackQty('');
       setStockInQty('');
       setStockInReason('PURCHASE');
       setRequestDirection('ADD');
@@ -137,66 +151,104 @@ export function StockSheetModal({
   const unitOptions = useMemo<UnitOption[]>(() => {
     if (!product) return [];
     return unitsFor({
-      unit: selectedUnit,
+      unit: product.unit,
       price_paise: product.price_paise,
       units: product.units,
     });
-  }, [product, selectedUnit]);
+  }, [product]);
+
+  const packUnits = useMemo<UnitOption[]>(() => {
+    return unitOptions.filter((u) => u.id !== null && u.factorMilli > 1000);
+  }, [unitOptions]);
+
+  const activePackUnit = useMemo<UnitOption | null>(() => {
+    if (packUnits.length === 0) return null;
+    return packUnits.find((u) => u.id === selectedUnitId) ?? packUnits[0] ?? null;
+  }, [packUnits, selectedUnitId]);
 
   const activeUnitOption = useMemo<UnitOption>(() => {
     return (
       unitOptions.find((u) => u.id === selectedUnitId) ??
       unitOptions[0] ?? {
         id: null,
-        name: selectedUnit,
+        name: product?.unit ?? 'unit',
         factorMilli: 1000,
         pricePaise: product?.price_paise ?? 0,
       }
     );
-  }, [unitOptions, selectedUnitId, selectedUnit, product?.price_paise]);
+  }, [unitOptions, selectedUnitId, product?.unit, product?.price_paise]);
 
   const currentStockUnits = useMemo(() => {
     if (!product) return '0';
-    return formatMixedStock(product.stock_milli, selectedUnit, product.units ?? []);
-  }, [product, selectedUnit]);
+    return formatMixedStock(product.stock_milli, product.unit, product.units ?? []);
+  }, [product]);
 
-  const entryQtyMilli = useMemo(() => {
+  const twoBoxComputed = useMemo(() => {
+    if (!product) return { totalBaseMilli: 0, packQtyMilli: 0, looseBaseMilli: 0, valid: false };
     try {
-      return parseQtyToMilli(stockInQty);
+      const pMilli = activePackUnit ? parseOptionalQtyToMilli(packQty) : 0;
+      const lMilli = parseOptionalQtyToMilli(stockInQty);
+      const packBase =
+        activePackUnit && pMilli > 0
+          ? toBaseMilli(pMilli, activePackUnit.factorMilli, product.unit)
+          : 0;
+      if (isCountableUnit(product.unit) && lMilli % 1000 !== 0) {
+        return { totalBaseMilli: 0, packQtyMilli: 0, looseBaseMilli: 0, valid: false };
+      }
+      const total = packBase + lMilli;
+      return { totalBaseMilli: total, packQtyMilli: pMilli, looseBaseMilli: lMilli, valid: total > 0 };
     } catch {
-      return 0;
+      return { totalBaseMilli: 0, packQtyMilli: 0, looseBaseMilli: 0, valid: false };
     }
-  }, [stockInQty]);
+  }, [product, activePackUnit, packQty, stockInQty]);
 
-  const stockInMilli = useMemo(() => {
-    if (entryQtyMilli <= 0) return 0;
-    try {
-      return toBaseMilli(entryQtyMilli, activeUnitOption.factorMilli);
-    } catch {
-      return 0;
+  const stockInMilli = twoBoxComputed.totalBaseMilli;
+
+  const entryMeta = useMemo(() => {
+    if (!product || !twoBoxComputed.valid) return null;
+    if (activePackUnit && twoBoxComputed.packQtyMilli > 0 && twoBoxComputed.looseBaseMilli === 0) {
+      return {
+        unitId: activePackUnit.id,
+        unitName: activePackUnit.name,
+        factorMilli: activePackUnit.factorMilli,
+        qtyMilli: twoBoxComputed.packQtyMilli,
+      };
     }
-  }, [entryQtyMilli, activeUnitOption.factorMilli]);
+    return {
+      unitId: null,
+      unitName: product.unit,
+      factorMilli: 1000,
+      qtyMilli: twoBoxComputed.totalBaseMilli,
+    };
+  }, [product, twoBoxComputed, activePackUnit]);
 
   const projectedStockUnits = useMemo(() => {
     if (!product) return '0';
     const currentMilli = product.stock_milli;
     const projectedMilli = currentMilli + stockInMilli;
     const val = projectedMilli / 1000;
-    return val.toFixed(selectedUnit === 'pc' ? 0 : 2);
-  }, [product, stockInMilli, selectedUnit]);
+    return val.toFixed(product.unit === 'pc' ? 0 : 2);
+  }, [product, stockInMilli]);
 
   const countedMilli = useMemo(() => {
-    const parsed = parseFloat(countedQty);
-    if (isNaN(parsed) || parsed < 0) return 0;
-    return Math.round(parsed * 1000);
-  }, [countedQty]);
+    if (!countedQty.trim()) return null;
+    try {
+      const baseMilli = toBaseMilli(parseCountQtyToMilli(countedQty), activeUnitOption.factorMilli);
+      if (['pc', 'pkt', 'box', 'bottle'].includes(product?.unit ?? '') && baseMilli % 1000 !== 0) {
+        return null;
+      }
+      return baseMilli;
+    } catch {
+      return null;
+    }
+  }, [countedQty, activeUnitOption.factorMilli, product?.unit]);
 
   const countDiffUnits = useMemo(() => {
-    if (!product || !countedQty) return null;
-    const diff = (countedMilli - product.stock_milli) / 1000;
-    const sign = diff > 0 ? '+' : '';
-    return `${sign}${diff.toFixed(selectedUnit === 'pc' ? 0 : 2)}`;
-  }, [product, countedQty, countedMilli, selectedUnit]);
+    if (!product || countedMilli === null) return null;
+    const diff = countedMilli - product.stock_milli;
+    const sign = diff > 0 ? '+' : diff < 0 ? '−' : '';
+    return `${sign}${formatMixedStock(Math.abs(diff), product.unit, product.units ?? [])}`;
+  }, [product, countedMilli]);
 
   const handleStockInSubmit = async () => {
     if (!product) return;
@@ -204,6 +256,28 @@ export function StockSheetModal({
       setErrorMessage('Please enter a valid stock quantity greater than 0');
       return;
     }
+    if (
+      ['pc', 'pkt', 'box', 'bottle'].includes(product.unit) &&
+      stockInMilli % 1000 !== 0
+    ) {
+      setErrorMessage(`Stock must be a whole ${product.unit} quantity`);
+      return;
+    }
+    const purchasePriceText = purchasePriceRupees.trim();
+    if (
+      !isEmployee &&
+      stockInReason === 'PURCHASE' &&
+      purchasePriceText &&
+      !/^\d+(\.\d{1,2})?$/.test(purchasePriceText)
+    ) {
+      setErrorMessage('Enter the total purchase amount in rupees (up to 2 decimal places)');
+      return;
+    }
+    const parsedPurchasePrice = purchasePriceText ? Number(purchasePriceText) : 0;
+    const purchaseTotalPaise =
+      !isEmployee && stockInReason === 'PURCHASE' && parsedPurchasePrice > 0
+        ? Math.round(parsedPurchasePrice * 100)
+        : undefined;
     if (isEmployee && requestDirection === 'REMOVE' && stockInMilli > product.stock_milli) {
       const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
       setErrorMessage(`Cannot remove more than available stock (${avail} ${product.unit}). Stock cannot be negative.`);
@@ -227,10 +301,10 @@ export function StockSheetModal({
           deltaMilli: signedDelta,
           reason: requestReason,
           note: requestNote.trim() || null,
-          entryUnitId: activeUnitOption.id,
-          entryUnitName: activeUnitOption.name,
-          entryFactorMilli: activeUnitOption.factorMilli,
-          entryQtyMilli,
+          entryUnitId: entryMeta?.unitId ?? null,
+          entryUnitName: entryMeta?.unitName ?? product.unit,
+          entryFactorMilli: entryMeta?.factorMilli ?? 1000,
+          entryQtyMilli: entryMeta?.qtyMilli ?? stockInMilli,
         });
         runSyncCycle().catch(() => {});
         Alert.alert(
@@ -242,33 +316,30 @@ export function StockSheetModal({
         return;
       }
 
-      if (selectedUnit !== product.unit) {
-        const productService = new ProductService(db);
-        await productService.updateProduct(product.id, { unit: selectedUnit });
-      }
-
       const stockService = new StockService(db);
       const result = await stockService.addStock({
         productId: product.id,
         deltaMilli: stockInMilli,
         reason: stockInReason,
+        purchaseTotalPaise,
         createdBy: user?.id || 'owner',
-        entry: {
-          unitId: activeUnitOption.id,
-          unitName: activeUnitOption.name,
-          factorMilli: activeUnitOption.factorMilli,
-          qtyMilli: entryQtyMilli,
+        entry: entryMeta ?? {
+          unitId: null,
+          unitName: product.unit,
+          factorMilli: 1000,
+          qtyMilli: stockInMilli,
         },
       });
 
-      const parsedPrice = parseFloat(purchasePriceRupees.trim());
-      if (!isNaN(parsedPrice) && parsedPrice > 0) {
-        const purchasePaise = Math.round(parsedPrice * 100);
-        const qtyDisplay = `${Number((entryQtyMilli / 1000).toFixed(3))} ${activeUnitOption.name}`;
+      if (purchaseTotalPaise !== undefined) {
+        const qtyDisplay =
+          activePackUnit && twoBoxComputed.packQtyMilli > 0 && twoBoxComputed.looseBaseMilli > 0
+            ? `${Number((twoBoxComputed.packQtyMilli / 1000).toFixed(3))} ${activePackUnit.name} + ${Number((twoBoxComputed.looseBaseMilli / 1000).toFixed(3))} ${product.unit}`
+            : `${Number(((entryMeta?.qtyMilli ?? stockInMilli) / 1000).toFixed(3))} ${entryMeta?.unitName ?? product.unit}`;
         await db.stockPurchases.create({
           name: product.name,
           quantity: qtyDisplay,
-          amount_paise: purchasePaise,
+          amount_paise: purchaseTotalPaise,
           image_uri: billImageUri,
           note: `Stock-In (${stockInReason})`,
         });
@@ -287,8 +358,8 @@ export function StockSheetModal({
 
   const handleStockCountSubmit = async () => {
     if (!product) return;
-    if (countedQty.trim() === '' || isNaN(parseFloat(countedQty)) || parseFloat(countedQty) < 0) {
-      setErrorMessage('Please enter a valid physical counted quantity (0 or greater)');
+    if (countedMilli === null) {
+      setErrorMessage('Enter a valid count with up to 3 decimal places');
       return;
     }
 
@@ -322,11 +393,6 @@ export function StockSheetModal({
         onSuccess();
         onClose();
         return;
-      }
-
-      if (selectedUnit !== product.unit) {
-        const productService = new ProductService(db);
-        await productService.updateProduct(product.id, { unit: selectedUnit });
       }
 
       const stockService = new StockService(db);
@@ -383,17 +449,31 @@ export function StockSheetModal({
               product.stock_milli < 0 && styles.currentStockCardNegative,
             ]}
           >
-            <View>
-              <Text style={styles.currentStockLabel}>CURRENT DERIVED STOCK</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.currentStockLabel}>IN STOCK NOW</Text>
               <Text
                 style={[
                   styles.currentStockValue,
                   product.stock_milli < 0 && styles.currentStockValueNegative,
                 ]}
               >
-                {currentStockUnits}
+                {currentStockUnits} ({Number((product.stock_milli / 1000).toFixed(3))} {product.unit})
               </Text>
             </View>
+            {activePackUnit ? (
+              <View
+                style={{
+                  backgroundColor: '#DCFCE7',
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#166534' }}>
+                  1 {activePackUnit.name} = {Number((activePackUnit.factorMilli / 1000).toFixed(3))} {product.unit}
+                </Text>
+              </View>
+            ) : null}
             {product.stock_milli < 0 ? (
               <View style={styles.negativeWarningBadge}>
                 <Text style={styles.negativeWarningText}>Negative Stock</Text>
@@ -447,44 +527,16 @@ export function StockSheetModal({
             {activeTab === 'STOCK_IN' ? (
               /* TAB 1: STOCK-IN (PURCHASE) */
               <View style={styles.tabContent}>
-                {/* Editable Unit Measure Type (Owner only) */}
-                {!isEmployee ? (
+                {/* Pack Selector when multiple packs exist */}
+                {packUnits.length > 1 ? (
                   <>
-                    <Text style={styles.subLabel}>Unit Measure:</Text>
+                    <Text style={styles.subLabel}>Pack Unit:</Text>
                     <View style={styles.unitMeasureRow}>
-                      {(['pc', 'kg', 'l', 'pkt'] as const).map((u) => {
-                        const active = selectedUnit === u;
+                      {packUnits.map((u) => {
+                        const active = u.id === activePackUnit?.id;
                         return (
                           <TouchableOpacity
-                            key={u}
-                            style={[styles.unitMeasureChip, active && styles.unitMeasureChipActive]}
-                            onPress={() => setSelectedUnit(u)}
-                          >
-                            <Text
-                              style={[
-                                styles.unitMeasureText,
-                                active && styles.unitMeasureTextActive,
-                              ]}
-                            >
-                              {u === 'pc' ? 'Piece (pc)' : u === 'kg' ? 'Kg' : u === 'l' ? 'Litre (l)' : 'Pkt'}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </>
-                ) : null}
-
-                {/* Unit Selection Chips (Base + configured Pack/Box units) */}
-                {unitOptions.length > 1 ? (
-                  <>
-                    <Text style={styles.subLabel}>Entry Unit:</Text>
-                    <View style={styles.unitMeasureRow}>
-                      {unitOptions.map((u) => {
-                        const active = u.id === activeUnitOption.id;
-                        return (
-                          <TouchableOpacity
-                            key={u.id ?? 'base'}
+                            key={u.id ?? u.name}
                             style={[styles.unitMeasureChip, active && styles.unitMeasureChipActive]}
                             onPress={() => setSelectedUnitId(u.id)}
                           >
@@ -494,9 +546,7 @@ export function StockSheetModal({
                                 active && styles.unitMeasureTextActive,
                               ]}
                             >
-                              {u.id
-                                ? `${u.name} (×${Number((u.factorMilli / 1000).toFixed(3))})`
-                                : `${u.name} (base)`}
+                              1 {u.name} = {Number((u.factorMilli / 1000).toFixed(3))} {product.unit}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -506,21 +556,72 @@ export function StockSheetModal({
                 ) : null}
 
                 <Text style={styles.inputLabel}>
-                  Incoming Quantity to Add ({activeUnitOption.name}):
+                  {activePackUnit ? 'Quantity and sub quantity' : `Quantity (${product.unit})`}
                 </Text>
 
-                <TextInput
-                  style={styles.mainInput}
-                  value={stockInQty}
-                  onChangeText={setStockInQty}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  autoFocus
-                />
-                {stockInMilli > 0 && activeUnitOption.factorMilli !== 1000 ? (
-                  <Text style={{ fontSize: 12, color: theme.colors.text.secondary, marginTop: 4 }}>
-                    = {Number((stockInMilli / 1000).toFixed(3))} {selectedUnit}
-                  </Text>
+                {activePackUnit ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        style={[styles.mainInput, { flex: 1 }]}
+                        value={packQty}
+                        onChangeText={setPackQty}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                      />
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.secondary }}>
+                        {activePackUnit.name}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 18, fontWeight: '700', color: theme.colors.text.primary }}>+</Text>
+                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        style={[styles.mainInput, { flex: 1 }]}
+                        value={stockInQty}
+                        onChangeText={setStockInQty}
+                        keyboardType={isCountableUnit(product.unit) ? 'number-pad' : 'decimal-pad'}
+                        placeholder="0"
+                      />
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.secondary }}>
+                        {product.unit}
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <TextInput
+                    style={styles.mainInput}
+                    value={stockInQty}
+                    onChangeText={setStockInQty}
+                    keyboardType={isCountableUnit(product.unit) ? 'number-pad' : 'decimal-pad'}
+                    placeholder="0"
+                    autoFocus
+                  />
+                )}
+
+                {stockInMilli > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: '#FEF9C3',
+                      borderRadius: 10,
+                      padding: 10,
+                      marginTop: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.primary }}>
+                      Total entered: {Number((stockInMilli / 1000).toFixed(3))} {product.unit}
+                    </Text>
+                    {(() => {
+                      const signed =
+                        isEmployee && requestDirection === 'REMOVE' ? -stockInMilli : stockInMilli;
+                      const afterMilli = product.stock_milli + signed;
+                      return (
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary, marginTop: 2 }}>
+                          New stock after: {Number((afterMilli / 1000).toFixed(3))} {product.unit} ={' '}
+                          {formatMixedStock(afterMilli, product.unit, product.units ?? [])}
+                        </Text>
+                      );
+                    })()}
+                  </View>
                 ) : null}
 
                 {/* Quick Add Chips */}
@@ -542,17 +643,20 @@ export function StockSheetModal({
                   </TouchableOpacity>
                 </View>
 
-                {!isEmployee ? (
+                {!isEmployee && stockInReason === 'PURCHASE' ? (
                   <View style={{ marginTop: 12, gap: 10 }}>
                     <View>
-                      <Text style={styles.subLabel}>Purchasing Price (₹, optional):</Text>
+                      <Text style={styles.subLabel}>Total purchase cost (₹, optional):</Text>
                       <TextInput
                         style={styles.mainInput}
                         value={purchasePriceRupees}
                         onChangeText={setPurchasePriceRupees}
                         keyboardType="decimal-pad"
-                        placeholder="e.g. 500 (adds to Daily Purchase)"
+                        placeholder="Amount paid for this stock"
                       />
+                      <Text style={{ fontSize: 12, color: theme.colors.text.secondary }}>
+                        Used to update the product’s average purchase cost.
+                      </Text>
                     </View>
                     <View>
                       <Text style={styles.subLabel}>Purchase Bill Image (optional):</Text>
@@ -749,8 +853,34 @@ export function StockSheetModal({
                   </Text>
                 </View>
 
+                {unitOptions.length > 1 ? (
+                  <>
+                    <Text style={styles.subLabel}>Count unit:</Text>
+                    <View style={styles.unitMeasureRow}>
+                      {unitOptions.map((u) => {
+                        const active = u.id === activeUnitOption.id;
+                        return (
+                          <TouchableOpacity
+                            key={u.id ?? 'base'}
+                            style={[styles.unitMeasureChip, active && styles.unitMeasureChipActive]}
+                            onPress={() => setSelectedUnitId(u.id)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                          >
+                            <Text style={[styles.unitMeasureText, active && styles.unitMeasureTextActive]}>
+                              {u.id
+                                ? `1 ${u.name} = ${Number((u.factorMilli / 1000).toFixed(3))} ${product.unit}`
+                                : `${u.name} (base)`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                ) : null}
+
                 <Text style={styles.inputLabel}>
-                  Physical Counted Quantity on Shelf ({product.unit}):
+                  Physical count ({activeUnitOption.name}):
                 </Text>
 
                 <TextInput
@@ -758,7 +888,9 @@ export function StockSheetModal({
                   value={countedQty}
                   onChangeText={setCountedQty}
                   keyboardType="decimal-pad"
-                  placeholder={currentStockUnits}
+                  placeholder={Number(
+                    (product.stock_milli / activeUnitOption.factorMilli).toFixed(3),
+                  ).toString()}
                   autoFocus
                 />
 
@@ -766,7 +898,7 @@ export function StockSheetModal({
                   <View style={styles.diffCard}>
                     <Text style={styles.diffLabel}>Variance vs Derived Stock:</Text>
                     <Text style={styles.diffValue}>
-                      {countDiffUnits} {product.unit}
+                      {countDiffUnits}
                     </Text>
                   </View>
                 ) : null}
@@ -784,7 +916,7 @@ export function StockSheetModal({
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <Text style={styles.primaryBtnText}>
-                      Queue Physical Stock Count ({countedQty || '0'} {product.unit})
+                      Queue Physical Stock Count ({countedQty || '0'} {activeUnitOption.name})
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -1136,11 +1268,14 @@ const styles = StyleSheet.create({
   },
   unitMeasureRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 8,
   },
   unitMeasureChip: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '45%',
+    minHeight: 44,
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 8,

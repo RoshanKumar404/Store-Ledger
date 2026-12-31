@@ -79,10 +79,20 @@ export function StockRequestsModal({ visible, onClose, onUpdated }: StockRequest
   };
 
   const formatDelta = (req: StockRequestRow): string => {
-    const qty = req.delta_milli / 1000;
-    const sign = qty > 0 ? '+' : '';
+    const sign = req.delta_milli > 0 ? '+' : '-';
+    const absBase = Math.abs(req.delta_milli);
     const unit = req.product_unit || 'pc';
-    return `${sign}${qty.toFixed(unit === 'pc' ? 0 : 2)} ${unit}`;
+    const baseStr = `${Number((absBase / 1000).toFixed(3))} ${unit}`;
+    if (
+      req.entry_unit_name &&
+      req.entry_qty_milli &&
+      req.entry_factor_milli &&
+      req.entry_factor_milli > 1000
+    ) {
+      const entryStr = `${Number((req.entry_qty_milli / 1000).toFixed(3))} ${req.entry_unit_name}`;
+      return `${sign}${entryStr} (${baseStr})`;
+    }
+    return `${sign}${baseStr}`;
   };
 
   const pendingCount = requests.filter((r) => r.status === 'PENDING').length;
