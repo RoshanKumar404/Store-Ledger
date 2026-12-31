@@ -18,7 +18,7 @@ import {
   Alert,
 } from 'react-native';
 import { theme } from '../theme/tokens';
-import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
+import { formatMixedStock, getIstDayStart, getIstDayEnd } from '@kirana/shared';
 import { getDatabase } from '../db';
 import {
   TodayService,
@@ -689,8 +689,8 @@ export function TodayScreen({
                   <Text style={[styles.tableHeaderCell, { width: 84, textAlign: 'right' }]}>Stock</Text>
                 </View>
                 {summary?.lowStockProducts.map((p) => {
-                  const stockUnits = (p.stock_milli / 1000).toFixed(p.unit === 'pc' ? 0 : 2);
-                  const thresholdUnits = (p.low_stock_milli / 1000).toFixed(p.unit === 'pc' ? 0 : 2);
+                  const stockUnits = formatMixedStock(p.stock_milli, p.unit, p.units ?? []);
+                  const thresholdUnits = formatMixedStock(p.low_stock_milli, p.unit, p.units ?? []);
                   const isNegative = p.stock_milli < 0;
                   const dotColor = isNegative ? theme.colors.status.outOfStock : theme.colors.status.lowStock;
 
@@ -700,13 +700,13 @@ export function TodayScreen({
                       deformMode="card"
                       style={styles.tableRow}
                       onPress={() => setStockModalProduct(p)}
-                      accessibilityLabel={`Restock ${p.name}, ${stockUnits} ${p.unit} remaining`}
+                      accessibilityLabel={`Restock ${p.name}, ${stockUnits} remaining`}
                     >
                       <View style={{ flex: 1, marginRight: 8 }}>
                         <Text style={styles.lowStockName} numberOfLines={1}>
                           {p.name}
                         </Text>
-                        <Text style={styles.tableMetaText}>Min {thresholdUnits} {p.unit}</Text>
+                        <Text style={styles.tableMetaText}>Min {thresholdUnits}</Text>
                       </View>
                       <View style={styles.tableStatusCell}>
                         <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
@@ -715,7 +715,7 @@ export function TodayScreen({
                         </Text>
                       </View>
                       <Text style={styles.tableFigureCell}>
-                        {stockUnits} {p.unit}
+                        {stockUnits}
                       </Text>
                     </TactilePressable>
                   );

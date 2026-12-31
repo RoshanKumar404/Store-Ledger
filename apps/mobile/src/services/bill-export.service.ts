@@ -88,10 +88,16 @@ export async function buildBillRenderData(db: AppDatabase, saleId: string): Prom
     cancelled: reviewDecision === 'VOIDED',
     items: sale.items.map((it) => {
       const p = prodMap.get(it.product_id);
+      const baseUnit = p?.unit || 'pc';
+      const factorMilli = it.unit_factor_milli ?? 1000;
+      const unitLabel =
+        it.unit_name && factorMilli > 1000
+          ? `${it.unit_name} (${Number((factorMilli / 1000).toFixed(3))} ${baseUnit})`
+          : it.unit_name || baseUnit;
       return {
         name: p?.name || `Item #${it.product_id.slice(0, 6)}`,
         qtyMilli: it.qty_milli,
-        unit: p?.unit || 'pc',
+        unit: unitLabel,
         unitPricePaise: it.unit_price_paise,
         lineTotalPaise: it.line_total_paise,
       };

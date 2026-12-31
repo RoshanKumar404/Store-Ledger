@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import { formatMixedStock } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
 import { useCan } from '../../hooks/useCan';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
@@ -8,18 +9,6 @@ interface ProductCardProps {
   product: ProductWithStock;
   onEdit?: (product: ProductWithStock) => void;
   onManageStock?: (product: ProductWithStock) => void;
-}
-
-/**
- * Format quantity in milli-units to user-facing unit string
- */
-function formatStockQuantity(qtyMilli: number, unit: string): string {
-  if (['pc', 'pkt', 'box', 'bottle'].includes(unit)) {
-    const pcs = Math.round(qtyMilli / 1000);
-    return `${pcs} ${unit}`;
-  }
-  const qty = (qtyMilli / 1000).toFixed(qtyMilli % 1000 === 0 ? 0 : 2);
-  return `${qty} ${unit}`;
 }
 
 /**
@@ -38,7 +27,7 @@ export const ProductCard = React.memo(function ProductCard({
   const isNegativeStock = product.stock_milli < 0;
   const isLowStock = !isNegativeStock && product.stock_milli <= product.low_stock_milli;
   const priceRupees = (product.price_paise / 100).toFixed(2);
-  const stockDisplay = formatStockQuantity(product.stock_milli, product.unit);
+  const stockDisplay = formatMixedStock(product.stock_milli, product.unit, product.units ?? []);
 
   return (
     <View style={styles.card}>
