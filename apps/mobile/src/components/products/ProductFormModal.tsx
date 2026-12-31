@@ -15,7 +15,14 @@ import {
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { ProductService } from '../../services/product.service';
-import type { UnitOption } from '@kirana/shared';
+import {
+  isCountableUnit,
+  parseOptionalQtyToMilli,
+  parseQtyToMilli,
+  toBaseMilli,
+  formatMixedStock,
+  type UnitOption,
+} from '@kirana/shared';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
 import type { CreateProductInput, UpdateProductFields } from '../../services/product.service';
 
@@ -55,13 +62,15 @@ export function ProductFormModal({
   const [customUnitInput, setCustomUnitInput] = useState<string>('');
   const [priceRupees, setPriceRupees] = useState('');
   const [lowStockInput, setLowStockInput] = useState('');
+  const [lowStockPackInput, setLowStockPackInput] = useState('');
   const [barcode, setBarcode] = useState('');
   const [initialStockInput, setInitialStockInput] = useState('');
+  const [initialStockPackInput, setInitialStockPackInput] = useState('');
   const [addStockInput, setAddStockInput] = useState('');
   const [unitsList, setUnitsList] = useState<UnitOption[]>([]);
-  const [newUnitName, setNewUnitName] = useState('');
-  const [newUnitFactor, setNewUnitFactor] = useState('');
-  const [newUnitPrice, setNewUnitPrice] = useState('');
+  const [draftPacks, setDraftPacks] = useState<
+    Array<{ localKey: string; name: string; count: string; price: string }>
+  >([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -80,18 +89,30 @@ export function ProductFormModal({
       }
 
       setPriceRupees((productToEdit.price_paise / 100).toString());
-      setLowStockInput(
-        ['pc', 'pkt', 'box', 'bottle'].includes(productToEdit.unit)
-          ? Math.round(productToEdit.low_stock_milli / 1000).toString()
-          : (productToEdit.low_stock_milli / 1000).toString(),
+      const primarySavedPack = (productToEdit.units ?? []).find(
+        (u) => !u.archivedAt && u.factorMilli > 1000,
       );
+      if (primarySavedPack) {
+        const packCount = Math.floor(productToEdit.low_stock_milli / primarySavedPack.factorMilli);
+        const remMilli = productToEdit.low_stock_milli - packCount * primarySavedPack.factorMilli;
+        setLowStockPackInput(packCount > 0 ? String(packCount) : '');
+        setLowStockInput(
+          remMilli > 0 ? String(Number((remMilli / 1000).toFixed(3))) : '',
+        );
+      } else {
+        setLowStockPackInput('');
+        setLowStockInput(
+          isCountableUnit(productToEdit.unit)
+            ? Math.round(productToEdit.low_stock_milli / 1000).toString()
+            : Number((productToEdit.low_stock_milli / 1000).toFixed(3)).toString(),
+        );
+      }
       setBarcode(productToEdit.barcode || '');
       setInitialStockInput('');
+      setInitialStockPackInput('');
       setAddStockInput('');
       setUnitsList(productToEdit.units ?? []);
-      setNewUnitName('');
-      setNewUnitFactor('');
-      setNewUnitPrice('');
+      setDraftPacks([]);
     } else {
       setName('');
       setSelectedUnit('pc');
@@ -99,18 +120,60 @@ export function ProductFormModal({
       setCustomUnitInput('');
       setPriceRupees('');
       setLowStockInput('5');
+      setLowStockPackInput('');
       setBarcode('');
       setInitialStockInput('');
+      setInitialStockPackInput('');
       setAddStockInput('');
       setUnitsList([]);
-      setNewUnitName('');
-      setNewUnitFactor('');
-      setNewUnitPrice('');
+      setDraftPacks([{ localKey: `pack-${Date.now()}`, name: '', count: '', price: '' }]);
     }
     setErrorMessage(null);
   }, [productToEdit, visible]);
 
   const activeUnitLabel = isCustomUnit ? (customUnitInput.trim() || 'unit') : selectedUnit;
+  const finalUnitKey = (isCustomUnit ? customUnitInput.trim().toLowerCase() : selectedUnit) || 'pc';
+  const countable = isCountableUnit(finalUnitKey);
+  const parsedBasePriceNum = parseFloat(priceRupees);
+  const basePricePaisePreview =
+    !isNaN(parsedBasePriceNum) && parsedBasePriceNum >= 0 ? Math.round(parsedBasePriceNum * 100) : 0;
+
+  const primaryPack = (() => {
+    const saved = unitsList.find((u) => !u.archivedAt && u.factorMilli > 1000);
+    if (saved) return { name: saved.name, factorMilli: saved.factorMilli };
+    for (const d of draftPacks) {
+      const pName = d.name.trim();
+      if (!pName || !d.count.trim()) continue;
+      try {
+        const fMilli = parseQtyToMilli(d.count);
+        if (fMilli > 1000) return { name: pName, factorMilli: fMilli };
+      } catch {
+        // ignore incomplete draft
+      }
+    }
+    return null;
+  })();
+
+  const computeTwoBoxTotalMilli = (packText: string, baseText: string): number => {
+    const baseMilli = parseOptionalQtyToMilli(baseText);
+    if (countable && baseMilli % 1000 !== 0) {
+      throw new Error(`Quantity in ${activeUnitLabel} must be a whole number`);
+    }
+    const packQtyMilli = primaryPack ? parseOptionalQtyToMilli(packText) : 0;
+    const packBaseMilli =
+      primaryPack && packQtyMilli > 0
+        ? toBaseMilli(packQtyMilli, primaryPack.factorMilli, finalUnitKey)
+        : 0;
+    return packBaseMilli + baseMilli;
+  };
+
+  const openingTotalPreview = (() => {
+    try {
+      return computeTwoBoxTotalMilli(initialStockPackInput, initialStockInput);
+    } catch {
+      return null;
+    }
+  })();
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -133,21 +196,83 @@ export function ProductFormModal({
     }
     const pricePaise = Math.round(parsedPrice * 100);
 
-    const parsedLowStock = parseFloat(lowStockInput);
-    const lowStockMilli =
-      isNaN(parsedLowStock) || parsedLowStock < 0 ? 0 : Math.round(parsedLowStock * 1000);
+    // Validate draft pack sizes
+    const seenPackNames = new Set<string>(
+      unitsList.filter((u) => !u.archivedAt).map((u) => u.name.trim().toLowerCase()),
+    );
+    const validatedPacks: Array<{ name: string; factorMilli: number; pricePaise: number }> = [];
+    for (const d of draftPacks) {
+      const pName = d.name.trim();
+      const pCount = d.count.trim();
+      const pPrice = d.price.trim();
+      if (!pName && !pCount && !pPrice) continue;
+      if (!pName) {
+        setErrorMessage('Enter a pack name (e.g. Box) or remove the empty pack row');
+        return;
+      }
+      if (pName.toLowerCase() === finalUnit.toLowerCase()) {
+        setErrorMessage(`Pack name "${pName}" must be different from base unit "${finalUnit}"`);
+        return;
+      }
+      if (seenPackNames.has(pName.toLowerCase())) {
+        setErrorMessage(`Duplicate pack name "${pName}"`);
+        return;
+      }
+      seenPackNames.add(pName.toLowerCase());
 
-    const parsedInitialStock = parseFloat(initialStockInput);
-    const initialStockMilli =
-      !isNaN(parsedInitialStock) && parsedInitialStock > 0
-        ? Math.round(parsedInitialStock * 1000)
-        : 0;
+      let factorMilli: number;
+      try {
+        factorMilli = parseQtyToMilli(pCount);
+      } catch {
+        setErrorMessage(`Enter a valid ${finalUnit} count (> 0) for "${pName}"`);
+        return;
+      }
+      if (isCountableUnit(finalUnit) && factorMilli % 1000 !== 0) {
+        setErrorMessage(`"${pName}" count must be a whole number of ${finalUnit}`);
+        return;
+      }
+      const parsedUnitPrice = parseFloat(pPrice);
+      if (isNaN(parsedUnitPrice) || parsedUnitPrice <= 0) {
+        setErrorMessage(`Enter a valid selling price (> 0) for "${pName}"`);
+        return;
+      }
+      validatedPacks.push({
+        name: pName,
+        factorMilli,
+        pricePaise: Math.round(parsedUnitPrice * 100),
+      });
+    }
 
-    const parsedAddStock = parseFloat(addStockInput);
-    const addStockMilli =
-      !isNaN(parsedAddStock) && parsedAddStock > 0
-        ? Math.round(parsedAddStock * 1000)
-        : 0;
+    let lowStockMilli = 0;
+    try {
+      lowStockMilli = computeTwoBoxTotalMilli(lowStockPackInput, lowStockInput);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Invalid low stock alert threshold');
+      return;
+    }
+
+    let initialStockMilli = 0;
+    if (!isEditing) {
+      try {
+        initialStockMilli = computeTwoBoxTotalMilli(initialStockPackInput, initialStockInput);
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Invalid opening stock quantity');
+        return;
+      }
+    }
+
+    let addStockMilli = 0;
+    if (isEditing && addStockInput.trim()) {
+      try {
+        addStockMilli = parseQtyToMilli(addStockInput);
+        if (isCountableUnit(finalUnit) && addStockMilli % 1000 !== 0) {
+          throw new Error(`Stock must be a whole ${finalUnit} count`);
+        }
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Invalid stock quantity');
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     try {
@@ -155,7 +280,6 @@ export function ProductFormModal({
       if (isEditing && productToEdit) {
         await onSubmitUpdate(productToEdit.id, {
           name: trimmedName,
-          unit: finalUnit,
           price_paise: pricePaise,
           low_stock_milli: lowStockMilli,
           barcode: barcode.trim() || null,
@@ -172,22 +296,15 @@ export function ProductFormModal({
         });
       }
 
-      if (targetProductId && newUnitName.trim() && newUnitFactor.trim()) {
-        const parsedFactor = parseFloat(newUnitFactor);
-        if (!isNaN(parsedFactor) && parsedFactor > 0) {
-          const factorMilli = Math.round(parsedFactor * 1000);
-          const parsedUnitPrice = parseFloat(newUnitPrice);
-          const unitPricePaise =
-            !isNaN(parsedUnitPrice) && parsedUnitPrice >= 0
-              ? Math.round(parsedUnitPrice * 100)
-              : Math.round((pricePaise * factorMilli) / 1000);
-          const db = await getDatabase();
-          const prodSvc = new ProductService(db);
+      if (targetProductId && validatedPacks.length > 0) {
+        const db = await getDatabase();
+        const prodSvc = new ProductService(db);
+        for (const pack of validatedPacks) {
           await prodSvc.upsertProductUnit({
             productId: targetProductId,
-            name: newUnitName.trim(),
-            factorMilli,
-            pricePaise: unitPricePaise,
+            name: pack.name,
+            factorMilli: pack.factorMilli,
+            pricePaise: pack.pricePaise,
           });
         }
       }
@@ -268,65 +385,76 @@ export function ProductFormModal({
               />
             </View>
 
-            {/* Unit Selector & Custom Editable Unit */}
+            {/* Base unit is chosen at creation and stays stable for saved movements. */}
             <View style={styles.inputGroup}>
-              <View style={styles.labelRow}>
-                <Text style={styles.inputLabel}>Unit of Measure *</Text>
-                <Text style={styles.inputOptionalLabel}>Editable / Custom</Text>
-              </View>
-
-              <View style={styles.unitGrid}>
-                {PRESET_UNITS.map((u) => {
-                  const isSelected = !isCustomUnit && selectedUnit === u.id;
-                  return (
+              <Text style={styles.inputLabel}>Base Unit *</Text>
+              {isEditing ? (
+                <View style={styles.customUnitBox}>
+                  <Text style={[styles.inputLabel, { marginBottom: 0 }]}>{activeUnitLabel}</Text>
+                  <Text style={styles.fieldHint}>
+                    This unit stays fixed so existing stock and sales keep the same meaning. Add pack sizes below for boxes or bundles.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.unitGrid}>
+                    {PRESET_UNITS.map((u) => {
+                      const isSelected = !isCustomUnit && selectedUnit === u.id;
+                      return (
+                        <TouchableOpacity
+                          key={u.id}
+                          style={[styles.unitChip, isSelected && styles.unitChipSelected]}
+                          onPress={() => {
+                            setSelectedUnit(u.id);
+                            setIsCustomUnit(false);
+                          }}
+                          activeOpacity={0.85}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                        >
+                          <Text style={[styles.unitChipText, isSelected && styles.unitChipTextSelected]}>
+                            {u.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                     <TouchableOpacity
-                      key={u.id}
-                      style={[styles.unitChip, isSelected && styles.unitChipSelected]}
+                      style={[styles.unitChip, isCustomUnit && styles.unitChipSelected]}
                       onPress={() => {
-                        setSelectedUnit(u.id);
-                        setIsCustomUnit(false);
+                        setIsCustomUnit(true);
+                        setSelectedUnit('custom');
                       }}
-                      activeOpacity={0.8}
+                      activeOpacity={0.85}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isCustomUnit }}
                     >
-                      <Text style={[styles.unitChipText, isSelected && styles.unitChipTextSelected]}>
-                        {u.label}
+                      <Text style={[styles.unitChipText, isCustomUnit && styles.unitChipTextSelected]}>
+                        + Custom Unit
                       </Text>
                     </TouchableOpacity>
-                  );
-                })}
-                <TouchableOpacity
-                  style={[styles.unitChip, isCustomUnit && styles.unitChipSelected]}
-                  onPress={() => {
-                    setIsCustomUnit(true);
-                    setSelectedUnit('custom');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.unitChipText, isCustomUnit && styles.unitChipTextSelected]}>
-                    + Custom Unit
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  </View>
 
-              {isCustomUnit ? (
-                <View style={styles.customUnitBox}>
-                  <Text style={styles.fieldHint}>Enter your custom measurement unit:</Text>
-                  <TextInput
-                    style={styles.customInput}
-                    value={customUnitInput}
-                    onChangeText={setCustomUnitInput}
-                    placeholder="e.g. meter, tin, bundle, dozen, sqft"
-                    placeholderTextColor={theme.colors.text.muted}
-                    autoCapitalize="none"
-                    editable={!isSubmitting}
-                  />
-                </View>
-              ) : null}
+                  {isCustomUnit ? (
+                    <View style={styles.customUnitBox}>
+                      <Text style={styles.fieldHint}>Enter your custom measurement unit:</Text>
+                      <TextInput
+                        style={styles.customInput}
+                        value={customUnitInput}
+                        onChangeText={setCustomUnitInput}
+                        placeholder="e.g. meter, tin, bundle, dozen, sqft"
+                        placeholderTextColor={theme.colors.text.muted}
+                        autoCapitalize="none"
+                        editable={!isSubmitting}
+                      />
+                    </View>
+                  ) : null}
+                </>
+              )}
             </View>
 
             {/* Price in Rupees */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Selling Price (₹) *</Text>
+              <Text style={styles.inputLabel}>Selling Price per {activeUnitLabel} (₹) *</Text>
               <TextInput
                 style={styles.input}
                 value={priceRupees}
@@ -338,118 +466,10 @@ export function ProductFormModal({
               />
             </View>
 
-            {/* Opening Stock (When Creating) */}
-            {!isEditing ? (
-              <View style={styles.inputGroup}>
-                <View style={styles.labelRow}>
-                  <Text style={styles.inputLabel}>Opening Stock Quantity ({activeUnitLabel})</Text>
-                  <Text style={styles.inputOptionalLabel}>Optional</Text>
-                </View>
-                <TextInput
-                  style={styles.input}
-                  value={initialStockInput}
-                  onChangeText={setInitialStockInput}
-                  placeholder={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'e.g. 50' : 'e.g. 10.5'}
-                  placeholderTextColor={theme.colors.text.muted}
-                  keyboardType={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'number-pad' : 'decimal-pad'}
-                  editable={!isSubmitting}
-                />
-                <Text style={styles.fieldHint}>
-                  Units available right now in store (default 0)
-                </Text>
-              </View>
-            ) : null}
-
-            {/* Current Stock & Add Stock (When Editing) */}
-            {isEditing && productToEdit ? (
-              <>
-                <View style={styles.currentStockCard}>
-                  <View style={styles.currentStockLeft}>
-                    <Text style={styles.currentStockLabel}>CURRENT STOCK ON HAND</Text>
-                    <Text style={styles.currentStockValue}>
-                      {['pc', 'pkt', 'box', 'bottle'].includes(productToEdit.unit)
-                        ? `${Math.round(productToEdit.stock_milli / 1000)} ${productToEdit.unit}`
-                        : `${(productToEdit.stock_milli / 1000).toFixed(2)} ${productToEdit.unit}`}
-                    </Text>
-                  </View>
-                  {productToEdit.stock_milli <= productToEdit.low_stock_milli ? (
-                    <View style={styles.lowStockBadge}>
-                      <Text style={styles.lowStockBadgeText}>Low Stock</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <View style={styles.labelRow}>
-                    <Text style={styles.inputLabel}>+ Add Stock Quantity ({activeUnitLabel})</Text>
-                    <Text style={styles.inputOptionalLabel}>Stock In</Text>
-                  </View>
-                  <TextInput
-                    style={styles.input}
-                    value={addStockInput}
-                    onChangeText={setAddStockInput}
-                    placeholder={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? '+ e.g. 25' : '+ e.g. 10.0'}
-                    placeholderTextColor={theme.colors.text.muted}
-                    keyboardType={['pc', 'pkt', 'box', 'bottle'].includes(activeUnitLabel) ? 'number-pad' : 'decimal-pad'}
-                    editable={!isSubmitting}
-                  />
-                  <View style={styles.quickStockRow}>
-                    {[1, 5, 10, 25, 50].map((inc) => (
-                      <TouchableOpacity
-                        key={inc}
-                        style={styles.quickStockBtn}
-                        onPress={() => {
-                          const cur = parseFloat(addStockInput) || 0;
-                          setAddStockInput((cur + inc).toString());
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={styles.quickStockBtnText}>+{inc}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  <Text style={styles.fieldHint}>
-                    Adds directly to existing inventory
-                  </Text>
-                </View>
-              </>
-            ) : null}
-
-            {/* Low Stock Alert Threshold */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>
-                Low Stock Alert Threshold ({activeUnitLabel})
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={lowStockInput}
-                onChangeText={setLowStockInput}
-                placeholder="e.g. 5"
-                placeholderTextColor={theme.colors.text.muted}
-                keyboardType="decimal-pad"
-                editable={!isSubmitting}
-              />
-            </View>
-
-            {/* Barcode (Optional) */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Barcode (Optional)</Text>
-              <TextInput
-                style={styles.input}
-                value={barcode}
-                onChangeText={setBarcode}
-                placeholder="Scan or enter barcode"
-                placeholderTextColor={theme.colors.text.muted}
-                autoCapitalize="none"
-                editable={!isSubmitting}
-              />
-            </View>
-
-            {/* Alternate Sale / Purchase Units (Multi-Unit) */}
+            {/* Pack Sizes (Optional) */}
             <View style={styles.inputGroup}>
               <View style={styles.labelRow}>
-                <Text style={styles.inputLabel}>Alternate Units (Optional)</Text>
-                <Text style={styles.inputOptionalLabel}>e.g. Pack, Box</Text>
+                <Text style={styles.inputLabel}>Pack Sizes (optional)</Text>
               </View>
               {unitsList.map((u) => (
                 <View
@@ -485,37 +505,289 @@ export function ProductFormModal({
                   ) : null}
                 </View>
               ))}
-              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
-                  value={newUnitName}
-                  onChangeText={setNewUnitName}
-                  placeholder="Unit (e.g. Box)"
-                  placeholderTextColor={theme.colors.text.muted}
-                  editable={!isSubmitting}
-                />
-                <TextInput
-                  style={[styles.input, { width: 82 }]}
-                  value={newUnitFactor}
-                  onChangeText={setNewUnitFactor}
-                  placeholder={`×${activeUnitLabel}`}
-                  placeholderTextColor={theme.colors.text.muted}
-                  keyboardType="decimal-pad"
-                  editable={!isSubmitting}
-                />
-                <TextInput
-                  style={[styles.input, { width: 82 }]}
-                  value={newUnitPrice}
-                  onChangeText={setNewUnitPrice}
-                  placeholder="₹ Price"
-                  placeholderTextColor={theme.colors.text.muted}
-                  keyboardType="decimal-pad"
-                  editable={!isSubmitting}
-                />
+
+              {draftPacks.map((pack, idx) => {
+                let perBaseHint: string | null = null;
+                let costsMoreWarning = false;
+                const pCountNum = parseFloat(pack.count);
+                const pPriceNum = parseFloat(pack.price);
+                if (!isNaN(pCountNum) && pCountNum > 0 && !isNaN(pPriceNum) && pPriceNum > 0) {
+                  const perBasePaise = Math.round((pPriceNum * 100) / pCountNum);
+                  perBaseHint = `That is ₹${(perBasePaise / 100).toFixed(2)} per ${activeUnitLabel}. Conversion stays fixed after saving.`;
+                  if (basePricePaisePreview > 0 && perBasePaise > basePricePaisePreview) {
+                    costsMoreWarning = true;
+                  }
+                }
+                return (
+                  <View
+                    key={pack.localKey}
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      borderRadius: 12,
+                      padding: 10,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: theme.colors.text.primary }}>1</Text>
+                      <TextInput
+                        style={[styles.input, { flex: 1, paddingVertical: 8 }]}
+                        value={pack.name}
+                        onChangeText={(val) =>
+                          setDraftPacks((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, name: val } : row)),
+                          )
+                        }
+                        placeholder="Box"
+                        placeholderTextColor={theme.colors.text.muted}
+                        editable={!isSubmitting}
+                      />
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: theme.colors.text.primary }}>=</Text>
+                      <TextInput
+                        style={[styles.input, { flex: 1, paddingVertical: 8 }]}
+                        value={pack.count}
+                        onChangeText={(val) =>
+                          setDraftPacks((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, count: val } : row)),
+                          )
+                        }
+                        placeholder="80"
+                        accessibilityLabel={`Base ${activeUnitLabel} count per pack`}
+                        placeholderTextColor={theme.colors.text.muted}
+                        keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                        editable={!isSubmitting}
+                      />
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary }}>
+                        {activeUnitLabel}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: theme.colors.text.primary }}>₹</Text>
+                      <TextInput
+                        style={[styles.input, { flex: 1, paddingVertical: 8 }]}
+                        value={pack.price}
+                        onChangeText={(val) =>
+                          setDraftPacks((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, price: val } : row)),
+                          )
+                        }
+                        placeholder={`900 per ${pack.name.trim() || 'Pack'}`}
+                        accessibilityLabel="Pack selling price in rupees"
+                        placeholderTextColor={theme.colors.text.muted}
+                        keyboardType="decimal-pad"
+                        editable={!isSubmitting}
+                      />
+                      {draftPacks.length > 1 ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            setDraftPacks((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          disabled={isSubmitting}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#DC2626' }}>Remove</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <Text style={[styles.fieldHint, { marginTop: 6 }]}>
+                      {perBaseHint ?? 'Conversion stays fixed after saving.'}
+                    </Text>
+                    {costsMoreWarning ? (
+                      <Text style={{ fontSize: 12, color: '#B45309', fontWeight: '600', marginTop: 2 }}>
+                        Warning: Pack costs more per {activeUnitLabel} than loose price.
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              <TouchableOpacity
+                onPress={() =>
+                  setDraftPacks((prev) => [
+                    ...prev,
+                    { localKey: `pack-${Date.now()}-${prev.length}`, name: '', count: '', price: '' },
+                  ])
+                }
+                disabled={isSubmitting}
+                style={{ paddingVertical: 4 }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text.primary }}>
+                  + Add another pack
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Opening Stock (When Creating) */}
+            {!isEditing ? (
+              <View style={styles.inputGroup}>
+                <View style={styles.labelRow}>
+                  <Text style={styles.inputLabel}>Opening Stock (optional)</Text>
+                </View>
+                {primaryPack ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={initialStockPackInput}
+                        onChangeText={setInitialStockPackInput}
+                        placeholder="0"
+                        placeholderTextColor={theme.colors.text.muted}
+                        keyboardType="decimal-pad"
+                        editable={!isSubmitting}
+                      />
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary }}>
+                        {primaryPack.name}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: theme.colors.text.primary }}>+</Text>
+                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={initialStockInput}
+                        onChangeText={setInitialStockInput}
+                        placeholder="0"
+                        placeholderTextColor={theme.colors.text.muted}
+                        keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                        editable={!isSubmitting}
+                      />
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary }}>
+                        {activeUnitLabel}
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <TextInput
+                    style={styles.input}
+                    value={initialStockInput}
+                    onChangeText={setInitialStockInput}
+                    placeholder={countable ? 'e.g. 50' : 'e.g. 10.5'}
+                    placeholderTextColor={theme.colors.text.muted}
+                    keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                    editable={!isSubmitting}
+                  />
+                )}
+                <Text style={styles.fieldHint}>
+                  {openingTotalPreview !== null
+                    ? `Total: ${Number((openingTotalPreview / 1000).toFixed(3))} ${activeUnitLabel}`
+                    : `Units available right now in store (default 0)`}
+                </Text>
               </View>
-              <Text style={styles.fieldHint}>
-                Example: Box, 300 {activeUnitLabel}, ₹1400. Factor is locked once saved to keep history exact.
-              </Text>
+            ) : null}
+
+            {/* Current Stock & Add Stock (When Editing) */}
+            {isEditing && productToEdit ? (
+              <>
+                <View style={styles.currentStockCard}>
+                  <View style={styles.currentStockLeft}>
+                    <Text style={styles.currentStockLabel}>CURRENT STOCK ON HAND</Text>
+                    <Text style={styles.currentStockValue}>
+                      {formatMixedStock(productToEdit.stock_milli, productToEdit.unit, productToEdit.units ?? [])}
+                    </Text>
+                  </View>
+                  {productToEdit.stock_milli <= productToEdit.low_stock_milli ? (
+                    <View style={styles.lowStockBadge}>
+                      <Text style={styles.lowStockBadgeText}>Low Stock</Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <View style={styles.labelRow}>
+                    <Text style={styles.inputLabel}>+ Add Stock Quantity ({activeUnitLabel})</Text>
+                    <Text style={styles.inputOptionalLabel}>Stock In</Text>
+                  </View>
+                  <TextInput
+                    style={styles.input}
+                    value={addStockInput}
+                    onChangeText={setAddStockInput}
+                    placeholder={countable ? '+ e.g. 25' : '+ e.g. 10.0'}
+                    placeholderTextColor={theme.colors.text.muted}
+                    keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                    editable={!isSubmitting}
+                  />
+                  <View style={styles.quickStockRow}>
+                    {[1, 5, 10, 25, 50].map((inc) => (
+                      <TouchableOpacity
+                        key={inc}
+                        style={styles.quickStockBtn}
+                        onPress={() => {
+                          const cur = parseFloat(addStockInput) || 0;
+                          setAddStockInput((cur + inc).toString());
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.quickStockBtnText}>+{inc}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <Text style={styles.fieldHint}>
+                    Adds directly to existing inventory
+                  </Text>
+                </View>
+              </>
+            ) : null}
+
+            {/* Low Stock Alert Threshold */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Low Stock Alert</Text>
+              {primaryPack ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={lowStockPackInput}
+                      onChangeText={setLowStockPackInput}
+                      placeholder="0"
+                      placeholderTextColor={theme.colors.text.muted}
+                      keyboardType="decimal-pad"
+                      editable={!isSubmitting}
+                    />
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary }}>
+                      {primaryPack.name}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 16, fontWeight: '700', color: theme.colors.text.primary }}>+</Text>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={lowStockInput}
+                      onChangeText={setLowStockInput}
+                      placeholder="0"
+                      placeholderTextColor={theme.colors.text.muted}
+                      keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                      editable={!isSubmitting}
+                    />
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: theme.colors.text.secondary }}>
+                      {activeUnitLabel}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <TextInput
+                  style={styles.input}
+                  value={lowStockInput}
+                  onChangeText={setLowStockInput}
+                  placeholder="e.g. 5"
+                  placeholderTextColor={theme.colors.text.muted}
+                  keyboardType={countable ? 'number-pad' : 'decimal-pad'}
+                  editable={!isSubmitting}
+                />
+              )}
+            </View>
+
+            {/* Barcode (Optional) */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Barcode (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={barcode}
+                onChangeText={setBarcode}
+                placeholder="Scan or enter barcode"
+                placeholderTextColor={theme.colors.text.muted}
+                autoCapitalize="none"
+                editable={!isSubmitting}
+              />
             </View>
 
             {/* Action Buttons */}
@@ -640,7 +912,9 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 8,
+    minHeight: 44,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   unitChipSelected: {
     backgroundColor: '#EFE9DF',
