@@ -70,14 +70,17 @@ export class AnalyticsService {
   constructor(private db: AppDatabase) {}
 
   async ensureRollupsCurrent(): Promise<void> {
-    const dirtyCount = await this.db.analytics.rebuildDirtyDays(60);
-    if (dirtyCount === 0) {
-      const existing = await this.db.driver.getFirstAsync<{ c: number }>(
-        `SELECT COUNT(*) AS c FROM daily_sales_rollup;`,
-      );
-      if ((existing?.c ?? 0) === 0) {
-        await this.db.analytics.rebuildAll();
-      }
+    const todayDay = istDay(Date.now());
+    await this.db.analytics.markDirty('SALES', todayDay);
+    await this.db.analytics.markDirty('PRODUCT', todayDay);
+    await this.db.analytics.markDirty('CUSTOMER', todayDay);
+    await this.db.analytics.markDirty('SUPPLIER', todayDay);
+    await this.db.analytics.rebuildDirtyDays(60);
+    const existing = await this.db.driver.getFirstAsync<{ c: number }>(
+      `SELECT COUNT(*) AS c FROM daily_sales_rollup;`,
+    );
+    if ((existing?.c ?? 0) === 0) {
+      await this.db.analytics.rebuildAll();
     }
   }
 
@@ -230,20 +233,20 @@ export class AnalyticsService {
 
         return {
           kpis: [
-            { id: 'rev', label: `Revenue (${bills} bills)`, valueText: fmtRs(rev) },
+            { id: 'rev', label: `Revenue (${bills} ${bills === 1 ? 'bill' : 'bills'})`, valueText: fmtRs(rev) },
             {
               id: 'gp',
-              label: `Gross profit (${covPct}% cost)`,
-              valueText: fmtRs(grossProfit),
-              tone: 'positive',
+              label: covPct > 0 ? `Gross profit (${covPct}% cost)` : 'Gross profit',
+              valueText: covPct > 0 ? fmtRs(grossProfit) : 'Cost missing',
+              tone: covPct > 0 ? 'positive' : 'warning',
             },
             { id: 'exp', label: 'Approved expenses', valueText: fmtRs(expensesPaise), tone: 'warning' },
             {
               id: 'np',
               label: 'Net profit',
-              valueText: fmtRs(netProfit),
+              valueText: covPct > 0 ? fmtRs(netProfit) : 'Cost missing',
               subText: unverified > 0 ? `Unverified: ${fmtRs(unverified)}` : undefined,
-              tone: netProfit >= 0 ? 'positive' : 'danger',
+              tone: covPct > 0 ? (netProfit >= 0 ? 'positive' : 'danger') : 'warning',
             },
           ],
           chart: buildChartModel({
@@ -280,6 +283,7 @@ export class AnalyticsService {
       id: 'customers',
       title: 'Customers',
       subjectLabel: 'Choose Customer',
+      drillDownSubjectOnRowPress: true,
       subjects: [
         { id: null, label: 'All customers' },
         ...customers.map((c) => ({
@@ -360,7 +364,7 @@ export class AnalyticsService {
 
           return {
             kpis: [
-              { id: 'bought', label: `Total bought (${bills.length} bills)`, valueText: fmtRs(totalBought) },
+              { id: 'bought', label: `Total bought (${bills.length} ${bills.length === 1 ? 'bill' : 'bills'})`, valueText: fmtRs(totalBought) },
               { id: 'counter', label: 'Paid at counter', valueText: fmtRs(paidAtCounter), tone: 'positive' },
               { id: 'udhaar', label: 'Took on udhaar', valueText: fmtRs(creditNetPaise), tone: 'danger' },
               { id: 'paid', label: 'Udhaar payments', valueText: fmtRs(paymentsPaise), tone: 'positive' },
@@ -533,6 +537,7 @@ export class AnalyticsService {
       id: 'suppliers',
       title: 'Suppliers',
       subjectLabel: 'Choose Supplier',
+      drillDownSubjectOnRowPress: true,
       subjects: [
         { id: null, label: 'All suppliers' },
         ...suppliers.map((s) => ({ id: s.id, label: s.name })),

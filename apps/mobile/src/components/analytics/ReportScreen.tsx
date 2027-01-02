@@ -8,6 +8,8 @@ import {
   Modal,
   ActivityIndicator,
   SafeAreaView,
+  Platform,
+  StatusBar,
 } from 'react-native';
 import type { ChartModel, Kpi, ReconCheck } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
@@ -61,6 +63,7 @@ export interface ReportDefinition {
   title: string;
   subjects?: SubjectOption[];
   subjectLabel?: string;
+  drillDownSubjectOnRowPress?: boolean;
   load: (filters: ReportFilterState) => Promise<ReportData>;
   onRowPress?: (row: ReportRow) => void;
   onExport?: (filters: ReportFilterState, data: ReportData) => Promise<void>;
@@ -297,27 +300,39 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
               {filteredRows.length === 0 ? (
                 <Text style={styles.emptyRowsText}>No records for this selection.</Text>
               ) : (
-                filteredRows.map((row) => (
-                  <TouchableOpacity
-                    key={row.id}
-                    disabled={!definition.onRowPress}
-                    onPress={() => definition.onRowPress?.(row)}
-                    style={styles.tableRow}
-                  >
-                    {data.columns.map((col) => (
-                      <Text
-                        key={col.key}
-                        style={[
-                          styles.td,
-                          { flex: col.flex ?? 1, textAlign: col.align ?? 'left' },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {row.cells[col.key] ?? ''}
-                      </Text>
-                    ))}
-                  </TouchableOpacity>
-                ))
+                filteredRows.map((row) => {
+                  const canDrill =
+                    Boolean(definition.onRowPress) ||
+                    (Boolean(definition.drillDownSubjectOnRowPress) && filters.subjectId === null);
+                  return (
+                    <TouchableOpacity
+                      key={row.id}
+                      disabled={!canDrill}
+                      onPress={() => {
+                        if (definition.onRowPress) {
+                          definition.onRowPress(row);
+                        } else if (definition.drillDownSubjectOnRowPress && filters.subjectId === null) {
+                          setSelectedBucketKey(null);
+                          setFilters((prev) => ({ ...prev, subjectId: row.id }));
+                        }
+                      }}
+                      style={styles.tableRow}
+                    >
+                      {data.columns.map((col) => (
+                        <Text
+                          key={col.key}
+                          style={[
+                            styles.td,
+                            { flex: col.flex ?? 1, textAlign: col.align ?? 'left' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {row.cells[col.key] ?? ''}
+                        </Text>
+                      ))}
+                    </TouchableOpacity>
+                  );
+                })
               )}
             </View>
             <Text style={styles.tableHint}>
@@ -370,6 +385,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
   },
   topBar: {
     flexDirection: 'row',
@@ -407,7 +423,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 120,
   },
   subjectPicker: {
     flexDirection: 'row',

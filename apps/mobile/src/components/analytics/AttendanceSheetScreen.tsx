@@ -9,6 +9,8 @@ import {
   Modal,
   ActivityIndicator,
   Alert,
+  Platform,
+  StatusBar,
 } from 'react-native';
 import {
   buildAttendanceSheet,
@@ -413,7 +415,11 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -426,7 +432,7 @@ const styles = StyleSheet.create({
   backText: { fontSize: 15, fontWeight: '700', color: theme.colors.text.primary },
   title: { fontSize: 18, fontWeight: '800', color: theme.colors.text.primary },
   exportText: { fontSize: 14, fontWeight: '700', color: theme.colors.brand.primary },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { padding: 16, paddingBottom: 120 },
   monthNav: {
     flexDirection: 'row',
     alignItems: 'center',

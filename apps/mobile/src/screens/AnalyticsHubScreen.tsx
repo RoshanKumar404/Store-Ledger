@@ -7,6 +7,11 @@ import {
   ScrollView,
   SafeAreaView,
   ActivityIndicator,
+  Platform,
+  StatusBar,
+  BackHandler,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
 import { getDatabase } from '../db';
@@ -15,7 +20,7 @@ import { ReportScreen, type ReportDefinition } from '../components/analytics/Rep
 import { AttendanceSheetScreen } from '../components/analytics/AttendanceSheetScreen';
 import { theme } from '../theme/tokens';
 
-type PresetId = 'today' | '7d' | 'month' | 'last_month';
+type PresetId = 'today' | '7d' | 'month' | 'last_month' | 'custom';
 
 const REPORT_CARDS = [
   { id: 'overview', badge: '₹', color: '#15803D', title: 'Overview', sub: 'Sales, profit, expenses' },
@@ -59,7 +64,26 @@ function fmtRs(paise: number): string {
 
 export function AnalyticsHubScreen() {
   const [preset, setPreset] = useState<PresetId>('month');
-  const range = useMemo(() => computePresetRange(preset), [preset]);
+  const [customFromStr, setCustomFromStr] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [customToStr, setCustomToStr] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [showCustomModal, setShowCustomModal] = useState(false);
+
+  const range = useMemo(() => {
+    if (preset === 'custom') {
+      const fMs = Date.parse(`${customFromStr}T00:00:00+05:30`);
+      const tMs = Date.parse(`${customToStr}T23:59:59+05:30`);
+      if (!Number.isNaN(fMs) && !Number.isNaN(tMs) && fMs <= tMs) {
+        return { fromMs: fMs, toMs: tMs };
+      }
+    }
+    return computePresetRange(preset === 'custom' ? 'month' : preset);
+  }, [preset, customFromStr, customToStr]);
 
   const [loading, setLoading] = useState(true);
   const [headline, setHeadline] = useState<{
@@ -95,6 +119,17 @@ export function AnalyticsHubScreen() {
     loadHub();
   }, [loadHub]);
 
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeReportId !== null) {
+        setActiveReportId(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeReportId]);
+
   if (activeReportId === 'attendance') {
     return <AttendanceSheetScreen onBack={() => setActiveReportId(null)} />;
   }
@@ -119,13 +154,18 @@ export function AnalyticsHubScreen() {
           <Text style={styles.ownerBadge}>Owner only</Text>
         </View>
 
-        <View style={styles.rangeBar}>
+        <TouchableOpacity
+          style={styles.rangeBar}
+          onPress={() => setShowCustomModal(true)}
+          activeOpacity={0.8}
+        >
           <Text style={styles.rangeText}>
             {new Date(range.fromMs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
             {' to '}
             {new Date(range.toMs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
           </Text>
-        </View>
+          <Text style={styles.changeLink}>Change</Text>
+        </TouchableOpacity>
 
         {/* Preset Chips */}
         <View style={styles.presetRow}>
@@ -135,6 +175,7 @@ export function AnalyticsHubScreen() {
               { id: '7d', label: '7 days' },
               { id: 'month', label: 'This month' },
               { id: 'last_month', label: 'Last month' },
+              { id: 'custom', label: 'Custom' },
             ] as const
           ).map((p) => {
             const active = preset === p.id;
@@ -142,7 +183,10 @@ export function AnalyticsHubScreen() {
               <TouchableOpacity
                 key={p.id}
                 style={[styles.presetChip, active && styles.presetChipActive]}
-                onPress={() => setPreset(p.id)}
+                onPress={() => {
+                  if (p.id === 'custom') setShowCustomModal(true);
+                  else setPreset(p.id);
+                }}
               >
                 <Text style={[styles.presetText, active && styles.presetTextActive]}>
                   {p.label}
@@ -166,15 +210,15 @@ export function AnalyticsHubScreen() {
               </View>
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiLabel} numberOfLines={1}>
-                  Profit ({covPct}% cost)
+                  {covPct > 0 ? `Profit (${covPct}% cost)` : 'Profit'}
                 </Text>
                 <Text
-                  style={[styles.kpiValue, { color: '#15803D' }]}
+                  style={[styles.kpiValue, { color: covPct > 0 ? '#15803D' : theme.colors.text.muted }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
                 >
-                  {fmtRs(headline.profitPaise)}
+                  {covPct > 0 ? fmtRs(headline.profitPaise) : 'Cost missing'}
                 </Text>
               </View>
               <View style={styles.kpiCard}>
@@ -261,13 +305,57 @@ export function AnalyticsHubScreen() {
           </>
         ) : null}
       </ScrollView>
+
+      {/* Custom Date Range Modal */}
+      <Modal visible={showCustomModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Custom Date Range</Text>
+            <Text style={styles.modalLabel}>From (YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={customFromStr}
+              onChangeText={setCustomFromStr}
+              placeholder="2027-01-01"
+            />
+            <Text style={styles.modalLabel}>To (YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={customToStr}
+              onChangeText={setCustomToStr}
+              placeholder="2027-01-02"
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: '#F1F5F9' }]}
+                onPress={() => setShowCustomModal(false)}
+              >
+                <Text style={{ fontWeight: '700', color: theme.colors.text.primary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: '#1E293B' }]}
+                onPress={() => {
+                  setPreset('custom');
+                  setShowCustomModal(false);
+                }}
+              >
+                <Text style={{ fontWeight: '700', color: '#FFFFFF' }}>Apply</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
-  content: { padding: 16, paddingBottom: 40 },
+  container: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
+  },
+  content: { padding: 16, paddingBottom: 120 },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -277,12 +365,45 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: '800', color: theme.colors.text.primary },
   ownerBadge: { fontSize: 12, fontWeight: '700', color: theme.colors.text.muted },
   rangeBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
     marginBottom: 10,
+  },
+  changeLink: { fontSize: 12, fontWeight: '700', color: theme.colors.brand.primary },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: theme.colors.text.primary, marginBottom: 8 },
+  modalLabel: { fontSize: 12, fontWeight: '600', color: theme.colors.text.secondary, marginTop: 8 },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    marginTop: 4,
+    color: theme.colors.text.primary,
+  },
+  modalBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
   },
   rangeText: { fontSize: 13, fontWeight: '600', color: theme.colors.text.primary },
   presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 },

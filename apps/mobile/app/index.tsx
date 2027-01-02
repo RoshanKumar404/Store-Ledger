@@ -112,6 +112,43 @@ function DockTabIcon({ tabId, isActive }: { tabId: DockTab; isActive: boolean })
     );
   }
 
+  if (tabId === 'ANALYTICS') {
+    return (
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 5,
+          borderWidth: 1.8,
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View style={{ width: 9, height: 1.8, backgroundColor: color, marginBottom: 2.5 }} />
+        <View style={{ width: 9, height: 1.8, backgroundColor: color }} />
+      </View>
+    );
+  }
+
+  if (tabId === 'ATTENDANCE') {
+    return (
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 10,
+          borderWidth: 1.8,
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
+      </View>
+    );
+  }
+
   return (
     <View
       style={{
