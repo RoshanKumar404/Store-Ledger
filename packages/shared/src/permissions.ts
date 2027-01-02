@@ -96,6 +96,7 @@ export const OP_PERMISSIONS: Record<OpType, PermissionCheck> = {
   STOCK_REQUEST_CREATE: { type: 'FLAG', flag: 'stock_propose', roles: ['SALESMAN', 'STOREMAN'] },
   STOCK_REQUEST_DECIDE: { type: 'ROLE_OWNER' },
   EXPORT_LOG: { type: 'ROLE_OWNER' },
+  ATTENDANCE_EVENT: { type: 'ALWAYS_STAFF' },
 };
 
 /**
@@ -224,6 +225,11 @@ export const ENTITY_VISIBILITY = {
     STOREMAN: 'ALL',
   },
   user_directory: {
+    OWNER: 'ALL',
+    SALESMAN: 'OWN_ONLY',
+    STOREMAN: 'OWN_ONLY',
+  },
+  attendance_event: {
     OWNER: 'ALL',
     SALESMAN: 'OWN_ONLY',
     STOREMAN: 'OWN_ONLY',

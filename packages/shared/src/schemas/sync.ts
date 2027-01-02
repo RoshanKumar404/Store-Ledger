@@ -29,6 +29,7 @@ import {
   StockReviewPayloadSchema,
   CashClosePayloadSchema,
   ExportLogPayloadSchema,
+  AttendanceEventPayloadSchema,
 } from './ops.js';
 
 export const PushOpSchema = z.discriminatedUnion('type', [
@@ -214,6 +215,13 @@ export const PushOpSchema = z.discriminatedUnion('type', [
       payload: ExportLogPayloadSchema,
     })
     .strict(),
+  z
+    .object({
+      opId: z.string().uuid(),
+      type: z.literal(OP_TYPES.ATTENDANCE_EVENT),
+      payload: AttendanceEventPayloadSchema,
+    })
+    .strict(),
 ]);
 
 export type PushOp = z.infer<typeof PushOpSchema>;
@@ -305,6 +313,7 @@ export const PULL_ENTITIES = [
   'stock_request',
   'shop_profile',
   'user_directory',
+  'attendance_event',
 ] as const;
 
 export type PullEntity = (typeof PULL_ENTITIES)[number];

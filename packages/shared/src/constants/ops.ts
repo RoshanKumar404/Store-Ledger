@@ -30,6 +30,7 @@ export const OP_TYPES = {
   EXPENSE_REVIEW: 'EXPENSE_REVIEW',
   CASH_CLOSE: 'CASH_CLOSE',
   EXPORT_LOG: 'EXPORT_LOG',
+  ATTENDANCE_EVENT: 'ATTENDANCE_EVENT',
 } as const;
 
 export type OpType = (typeof OP_TYPES)[keyof typeof OP_TYPES];
@@ -110,3 +111,9 @@ export type ProductPatchField = (typeof PRODUCT_PATCH_ALLOWLIST)[number];
 
 export const CUSTOMER_PATCH_ALLOWLIST = ['name', 'phone'] as const;
 export type CustomerPatchField = (typeof CUSTOMER_PATCH_ALLOWLIST)[number];
+
+export const ATTENDANCE_KINDS = ['CHECK_IN', 'CHECK_OUT', 'MARK'] as const;
+export type AttendanceKind = (typeof ATTENDANCE_KINDS)[number];
+
+export const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LEAVE', 'OFF'] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];

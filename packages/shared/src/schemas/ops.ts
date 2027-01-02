@@ -9,6 +9,8 @@ import {
   EXPENSE_CATEGORIES,
   EXPENSE_PAID_FROM,
   SUPPLIER_PAYMENT_METHODS,
+  ATTENDANCE_KINDS,
+  ATTENDANCE_STATUSES,
 } from '../constants/ops.js';
 import { LIMITS, BILL_NO_REGEX, CUSTOMER_NO_REGEX, GSTIN_REGEX } from '../constants/protocol.js';
 import { toBaseMilli } from '../math/units.js';
@@ -525,3 +527,20 @@ export const CashClosePayloadSchema = z
   .strict();
 
 export type CashClosePayload = z.infer<typeof CashClosePayloadSchema>;
+
+export const AttendanceEventPayloadSchema = z
+  .object({
+    id: z.string().uuid(),
+    user_id: z.string().uuid(),
+    kind: z.enum(ATTENDANCE_KINDS),
+    status: z.enum(ATTENDANCE_STATUSES).nullable().optional(),
+    at: z.number().int(),
+    note: z.string().trim().max(200).nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (d) => (d.kind === 'MARK') === (d.status !== undefined && d.status !== null),
+    { message: 'status is required if and only if kind is MARK' },
+  );
+
+export type AttendanceEventPayload = z.infer<typeof AttendanceEventPayloadSchema>;
