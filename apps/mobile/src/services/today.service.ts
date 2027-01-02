@@ -121,7 +121,10 @@ export class TodayService {
 
     const user = useSessionStore.getState().user;
     const ownerId = user?.role === 'OWNER' ? user.id : undefined;
-    const dataPoints = await this.db.sales.getDailySalesBetween(startOfMonthMs, endOfMonthMs, ownerId);
+    const [dataPoints, earliestActivityAt] = await Promise.all([
+      this.db.sales.getDailySalesBetween(startOfMonthMs, endOfMonthMs, ownerId),
+      this.db.sales.getEarliestActivityAt(),
+    ]);
     const dayMap = new Map<number, { paise: number; count: number }>();
     dataPoints.forEach((dp) => {
       dayMap.set(dp.dayNumber, { paise: dp.total_paise, count: dp.count });
@@ -133,13 +136,32 @@ export class TodayService {
     ];
     const monthName = `${monthNames[month - 1]} ${year}`;
 
+    // Start from the day the user joined / first recorded activity when viewing that month,
+    // and cap the current month at today so future empty days are not plotted.
+    const istOffsetMs = 19_800_000;
+    const nowIst = new Date(Date.now() + istOffsetMs);
+    const earliestIst = new Date((earliestActivityAt ?? Date.now()) + istOffsetMs);
+
+    let startDay = 1;
+    if (earliestIst.getUTCFullYear() === year && earliestIst.getUTCMonth() + 1 === month) {
+      startDay = earliestIst.getUTCDate();
+    }
+
+    let endDay = daysInMonth;
+    if (nowIst.getUTCFullYear() === year && nowIst.getUTCMonth() + 1 === month) {
+      endDay = Math.min(daysInMonth, Math.max(startDay, nowIst.getUTCDate()));
+    }
+    if (startDay > endDay) {
+      startDay = endDay;
+    }
+
     const days: MonthDayPoint[] = [];
     let totalSalesPaise = 0;
     let totalBills = 0;
     let highestPaise = 0;
-    let highestDay = 1;
+    let highestDay = startDay;
 
-    for (let d = 1; d <= daysInMonth; d++) {
+    for (let d = startDay; d <= endDay; d++) {
       const match = dayMap.get(d);
       const paise = match?.paise ?? 0;
       const count = match?.count ?? 0;
@@ -161,7 +183,7 @@ export class TodayService {
     }
 
     const totalSalesRupees = totalSalesPaise / 100;
-    const dailyAverageRupees = daysInMonth > 0 ? totalSalesRupees / daysInMonth : 0;
+    const dailyAverageRupees = days.length > 0 ? totalSalesRupees / days.length : 0;
     const highestDayRupees = highestPaise / 100;
 
     return {

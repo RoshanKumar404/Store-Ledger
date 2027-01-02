@@ -185,7 +185,7 @@ export function SalesMonthlyGraph({
           <View style={styles.kpiRow}>
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>TOTAL SALES</Text>
-              <Text style={styles.kpiValue}>
+              <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>
                 ₹{analytics ? analytics.totalSalesRupees.toFixed(2) : '0.00'}
               </Text>
               <Text style={styles.kpiSub}>{analytics?.totalBills ?? 0} Bills Total</Text>
@@ -193,7 +193,7 @@ export function SalesMonthlyGraph({
 
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>DAILY AVERAGE</Text>
-              <Text style={styles.kpiValue}>
+              <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>
                 ₹{analytics ? analytics.dailyAverageRupees.toFixed(0) : '0'}
               </Text>
               <Text style={styles.kpiSub}>Per Day Revenue</Text>
@@ -201,7 +201,7 @@ export function SalesMonthlyGraph({
 
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>PEAK DAY</Text>
-              <Text style={[styles.kpiValue, { color: '#C2410C' }]}>
+              <Text style={[styles.kpiValue, { color: '#C2410C' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>
                 ₹{analytics ? analytics.highestDayRupees.toFixed(0) : '0'}
               </Text>
               <Text style={styles.kpiSub}>Day {analytics?.highestDayNumber ?? 1}</Text>
@@ -219,14 +219,21 @@ export function SalesMonthlyGraph({
                 onOpenDayBills(dayMs, selectedDay);
               }}
             >
-              <View>
-                <Text style={styles.inspectionDayText}>{selectedDay.dateStr} (Day {selectedDay.day})</Text>
-                <Text style={styles.inspectionBillsText}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={styles.inspectionDayText} numberOfLines={1}>
+                  {selectedDay.dateStr} (Day {selectedDay.day})
+                </Text>
+                <Text style={styles.inspectionBillsText} numberOfLines={1}>
                   {selectedDay.billsCount} {selectedDay.billsCount === 1 ? 'sale completed' : 'sales completed'}
                   {onOpenDayBills ? ' · Tap for bills ›' : ''}
                 </Text>
               </View>
-              <Text style={styles.inspectionAmountText}>
+              <Text
+                style={styles.inspectionAmountText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 ₹{selectedDay.totalRupees.toFixed(2)}
               </Text>
             </TouchableOpacity>
@@ -574,6 +581,7 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
     padding: 10,
@@ -622,6 +630,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: '#9A3412',
+    flexShrink: 0,
+    maxWidth: '48%',
+    textAlign: 'right',
   },
   chartContainer: {
     height: 168,

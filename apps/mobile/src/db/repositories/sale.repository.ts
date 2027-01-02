@@ -403,6 +403,17 @@ export class SaleRepository implements ISaleRepository {
     });
   }
 
+  async getEarliestActivityAt(): Promise<number | null> {
+    const row = await this.driver.getFirstAsync<{ earliest_ms: number | null }>(
+      `SELECT MIN(ts) AS earliest_ms FROM (
+         SELECT MIN(sold_at) AS ts FROM sale
+         UNION ALL
+         SELECT MIN(at) AS ts FROM stock_movement
+       );`,
+    );
+    return row?.earliest_ms ?? null;
+  }
+
   /**
    * Keyset-paged Bills List with escaped LIKE search and role-aware filters (§FE-43, v3.1 §5).
    */
