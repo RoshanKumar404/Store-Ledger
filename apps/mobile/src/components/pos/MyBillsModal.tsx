@@ -209,6 +209,7 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
                 : undefined,
           excludeCreatedBy:
             canVerifySales && billTab === 'ALL_SALESMEN' ? user.id : undefined,
+          excludeEditedAndVerified: canVerifySales && billTab === 'OWNER',
           includeFlagCount: canVerifySales,
           dateFromMs: dayFilter?.startMs,
           dateToMs: dayFilter?.endMs,
@@ -439,11 +440,15 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => {
               const isOwnerSelf =
-                canVerifySales && item.created_by === user?.id && item.review_note !== 'Edited & Verified';
+                canVerifySales &&
+                (item.created_by === user?.id ||
+                  item.created_by === 'owner' ||
+                  item.created_by_role === 'OWNER') &&
+                item.review_note !== 'Edited & Verified';
               const canVerifyItem =
                 canVerifySales && !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
               const canEditItem =
-                !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
+                canVerifySales && !isOwnerSelf && item.decision !== 'VERIFIED' && item.decision !== 'VOIDED';
               return (
                 <BillRowCard
                   item={item}

@@ -8,10 +8,17 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  TextInput,
+  Image,
 } from 'react-native';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { StockRequestService } from '../../services/stock-request.service';
+import {
+  listActiveSuppliers,
+  pickAndPersistBillImage,
+  recordPurchaseDetailsForStockIn,
+} from '../../services/stock-purchase-analytics';
 import { runSyncCycle } from '../../services/sync.service';
 import { useSessionStore } from '../../store/session.store';
 import { useCan } from '../../hooks/useCan';
@@ -27,6 +34,14 @@ export function StockRequestsModal({ visible, onClose, onUpdated }: StockRequest
   const [requests, setRequests] = useState<StockRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [editingReq, setEditingReq] = useState<StockRequestRow | null>(null);
+  const [costPriceRupees, setCostPriceRupees] = useState('');
+  const [sellingPriceRupees, setSellingPriceRupees] = useState('');
+  const [currentProductPricePaise, setCurrentProductPricePaise] = useState<number>(0);
+  const [supplierName, setSupplierName] = useState('');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [billImageUri, setBillImageUri] = useState<string | null>(null);
 
   const user = useSessionStore((state) => state.user);
   const isOwner = useCan('approve_stock');
@@ -55,6 +70,82 @@ export function StockRequestsModal({ visible, onClose, onUpdated }: StockRequest
         .catch(() => {});
     }
   }, [visible, loadRequests]);
+
+  const handleOpenEditApprove = async (req: StockRequestRow) => {
+    setEditingReq(req);
+    setCostPriceRupees('');
+    setSellingPriceRupees('');
+    setCurrentProductPricePaise(0);
+    setSupplierName('');
+    setSelectedSupplierId(null);
+    setBillImageUri(null);
+    try {
+      const db = await getDatabase();
+      const [prod, sups] = await Promise.all([
+        db.products.findById(req.product_id),
+        listActiveSuppliers(db),
+      ]);
+      if (prod) {
+        setCurrentProductPricePaise(prod.price_paise);
+        setSellingPriceRupees(String(Number((prod.price_paise / 100).toFixed(2))));
+      }
+      setSuppliers(sups);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveAndApprove = async () => {
+    if (!isOwner || !editingReq) return;
+    const costText = costPriceRupees.trim();
+    if (costText && !/^\d+(\.\d{1,2})?$/.test(costText)) {
+      Alert.alert('Invalid Cost Price', 'Enter total cost price in rupees (up to 2 decimal places).');
+      return;
+    }
+    const sellText = sellingPriceRupees.trim();
+    if (sellText && (!/^\d+(\.\d{1,2})?$/.test(sellText) || Number(sellText) <= 0)) {
+      Alert.alert('Invalid Selling Price', 'Enter a valid selling price greater than 0.');
+      return;
+    }
+
+    const purchaseTotalPaise = costText && Number(costText) > 0 ? Math.round(Number(costText) * 100) : undefined;
+    const newSellingPricePaise = sellText ? Math.round(Number(sellText) * 100) : undefined;
+
+    try {
+      setProcessingId(editingReq.id);
+      const db = await getDatabase();
+      const service = new StockRequestService(db);
+      await service.decideRequest({
+        request: editingReq,
+        decision: 'APPROVED',
+        reviewedBy: user?.id || 'owner',
+      });
+
+      const qtyDisplay = formatDelta(editingReq).replace(/^\+/, '');
+      await recordPurchaseDetailsForStockIn(db, {
+        productId: editingReq.product_id,
+        productName: editingReq.product_name || 'Product',
+        baseQtyMilli: Math.abs(editingReq.delta_milli),
+        qtyDisplay,
+        purchaseTotalPaise,
+        supplierId: selectedSupplierId,
+        supplierName,
+        billImageUri,
+        newSellingPricePaise,
+        currentSellingPricePaise: currentProductPricePaise,
+        notePrefix: `Staff Request (${editingReq.reason})`,
+      });
+
+      setEditingReq(null);
+      await loadRequests();
+      onUpdated?.();
+      runSyncCycle().catch(() => {});
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not approve request');
+    } finally {
+      setProcessingId(null);
+    }
+  };
 
   const handleDecision = async (req: StockRequestRow, decision: 'APPROVED' | 'REJECTED') => {
     if (!isOwner) return;
@@ -173,18 +264,33 @@ export function StockRequestsModal({ visible, onClose, onUpdated }: StockRequest
                         >
                           <Text style={styles.rejectText}>Reject</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.approveBtn}
-                          onPress={() => handleDecision(req, 'APPROVED')}
-                          disabled={isBusy}
-                          activeOpacity={0.8}
-                        >
-                          {isBusy ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <Text style={styles.approveText}>Approve & Apply Stock</Text>
-                          )}
-                        </TouchableOpacity>
+                        {req.delta_milli > 0 ? (
+                          <TouchableOpacity
+                            style={styles.approveBtn}
+                            onPress={() => handleOpenEditApprove(req)}
+                            disabled={isBusy}
+                            activeOpacity={0.8}
+                          >
+                            {isBusy ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.approveText}>Add Bill & Approve</Text>
+                            )}
+                          </TouchableOpacity>
+                        ) : (
+                          <TouchableOpacity
+                            style={styles.approveBtn}
+                            onPress={() => handleDecision(req, 'APPROVED')}
+                            disabled={isBusy}
+                            activeOpacity={0.8}
+                          >
+                            {isBusy ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.approveText}>Approve & Apply</Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
                       </View>
                     ) : (
                       <View style={styles.statusRow}>
@@ -209,6 +315,159 @@ export function StockRequestsModal({ visible, onClose, onUpdated }: StockRequest
           )}
         </View>
       </View>
+
+      <Modal
+        visible={!!editingReq}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditingReq(null)}
+      >
+        <View style={styles.overlay}>
+          <View style={[styles.sheet, { maxHeight: '90%' }]}>
+            <View style={styles.header}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>Approve Stock & Add Bill</Text>
+                <Text style={styles.subtitle} numberOfLines={1}>
+                  {editingReq?.product_name || 'Product'} · {editingReq ? formatDelta(editingReq) : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setEditingReq(null)}
+                style={styles.closeBtn}
+                disabled={!!processingId}
+              >
+                <Text style={styles.closeBtnText}>Back</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Total Cost Price (₹)</Text>
+                  <TextInput
+                    style={styles.editInput}
+                    value={costPriceRupees}
+                    onChangeText={setCostPriceRupees}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g. 1850"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Selling Price (₹/{editingReq?.product_unit || 'pc'})</Text>
+                  <TextInput
+                    style={styles.editInput}
+                    value={sellingPriceRupees}
+                    onChangeText={setSellingPriceRupees}
+                    keyboardType="decimal-pad"
+                    placeholder="Selling price"
+                  />
+                </View>
+              </View>
+
+              <Text style={styles.editLabel}>From Seller / Supplier (optional)</Text>
+              {suppliers.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
+                >
+                  {suppliers.map((sup) => {
+                    const active = selectedSupplierId === sup.id;
+                    return (
+                      <TouchableOpacity
+                        key={sup.id}
+                        style={[styles.supChip, active && styles.supChipActive]}
+                        onPress={() => {
+                          if (active) {
+                            setSelectedSupplierId(null);
+                            setSupplierName('');
+                          } else {
+                            setSelectedSupplierId(sup.id);
+                            setSupplierName(sup.name);
+                          }
+                        }}
+                      >
+                        <Text style={[styles.supChipText, active && styles.supChipTextActive]}>
+                          {sup.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+              <TextInput
+                style={styles.editInput}
+                value={supplierName}
+                onChangeText={(txt) => {
+                  setSupplierName(txt);
+                  setSelectedSupplierId(null);
+                }}
+                placeholder="Type seller / supplier name"
+                placeholderTextColor={theme.colors.text.muted}
+              />
+
+              <Text style={styles.editLabel}>Purchase Bill Image (optional)</Text>
+              {billImageUri ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Image
+                    source={{ uri: billImageUri }}
+                    style={{ width: 64, height: 64, borderRadius: 8, borderWidth: 1, borderColor: '#CBD5E1' }}
+                  />
+                  <TouchableOpacity
+                    style={[styles.supChip, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
+                    onPress={async () => {
+                      const saved = await pickAndPersistBillImage('camera');
+                      if (saved) setBillImageUri(saved);
+                    }}
+                  >
+                    <Text style={styles.supChipText}>Retake</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.rejectBtn, { paddingVertical: 10 }]}
+                    onPress={() => setBillImageUri(null)}
+                  >
+                    <Text style={styles.rejectText}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.supChip, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                    onPress={async () => {
+                      const saved = await pickAndPersistBillImage('camera');
+                      if (saved) setBillImageUri(saved);
+                    }}
+                  >
+                    <Text style={styles.supChipText}>Camera</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.supChip, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                    onPress={async () => {
+                      const saved = await pickAndPersistBillImage('gallery');
+                      if (saved) setBillImageUri(saved);
+                    }}
+                  >
+                    <Text style={styles.supChipText}>Upload from Gallery</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={[styles.approveBtn, { marginTop: 14, paddingVertical: 13 }]}
+                onPress={handleSaveAndApprove}
+                disabled={!!processingId}
+                activeOpacity={0.85}
+              >
+                {processingId ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.approveText}>Approve & Apply Stock</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
@@ -395,5 +654,42 @@ const styles = StyleSheet.create({
   statusPending: {
     backgroundColor: '#FEF3C7',
     color: '#B45309',
+  },
+  editLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text.secondary,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  editInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.surface.border,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: theme.colors.text.primary,
+  },
+  supChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  supChipActive: {
+    backgroundColor: '#EEF2FF',
+    borderColor: theme.colors.brand.primary,
+  },
+  supChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  supChipTextActive: {
+    color: theme.colors.brand.primaryDark,
   },
 });

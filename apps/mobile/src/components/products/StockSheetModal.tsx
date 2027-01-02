@@ -13,12 +13,15 @@ import {
   Alert,
   Image,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { StockService } from '../../services/stock.service';
 import { StockRequestService } from '../../services/stock-request.service';
+import {
+  listActiveSuppliers,
+  pickAndPersistBillImage,
+  recordPurchaseDetailsForStockIn,
+} from '../../services/stock-purchase-analytics';
 import { runSyncCycle } from '../../services/sync.service';
 import { useSessionStore } from '../../store/session.store';
 import { useCan } from '../../hooks/useCan';
@@ -71,7 +74,12 @@ export function StockSheetModal({
   const [requestNote, setRequestNote] = useState('');
   const [countedQty, setCountedQty] = useState('');
   const [purchasePriceRupees, setPurchasePriceRupees] = useState('');
+  const [sellingPriceRupees, setSellingPriceRupees] = useState('');
+  const [supplierName, setSupplierName] = useState('');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [billImageUri, setBillImageUri] = useState<string | null>(null);
+  const [showBillPreview, setShowBillPreview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -92,60 +100,24 @@ export function StockSheetModal({
       setRequestNote('');
       setCountedQty('');
       setPurchasePriceRupees('');
+      setSellingPriceRupees(String(Number((product.price_paise / 100).toFixed(2))));
+      setSupplierName('');
+      setSelectedSupplierId(null);
       setBillImageUri(null);
+      setShowBillPreview(false);
       setErrorMessage(null);
+      if (!isEmployee) {
+        getDatabase()
+          .then((db) => listActiveSuppliers(db))
+          .then(setSuppliers)
+          .catch(() => {});
+      }
     }
-  }, [visible, product]);
+  }, [visible, product, isEmployee]);
 
-  const persistBillImage = async (sourceUri: string): Promise<string> => {
-    const dir = `${FileSystem.documentDirectory}stock-bills/`;
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
-    const ext = sourceUri.split('.').pop()?.split('?')[0] || 'jpg';
-    const dest = `${dir}bill_${Date.now()}.${ext}`;
-    await FileSystem.copyAsync({ from: sourceUri, to: dest });
-    return dest;
-  };
-
-  const handlePickBillImage = () => {
-    Alert.alert('Upload Purchase Bill', 'Choose image source', [
-      {
-        text: 'Camera',
-        onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) {
-            Alert.alert('Permission Required', 'Camera permission is needed to take a bill photo.');
-            return;
-          }
-          const res = await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.75,
-          });
-          if (!res.canceled && res.assets[0]?.uri) {
-            const saved = await persistBillImage(res.assets[0].uri).catch(() => res.assets[0]!.uri);
-            setBillImageUri(saved);
-          }
-        },
-      },
-      {
-        text: 'Gallery',
-        onPress: async () => {
-          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!perm.granted) {
-            Alert.alert('Permission Required', 'Gallery permission is needed to pick a bill image.');
-            return;
-          }
-          const res = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.75,
-          });
-          if (!res.canceled && res.assets[0]?.uri) {
-            const saved = await persistBillImage(res.assets[0].uri).catch(() => res.assets[0]!.uri);
-            setBillImageUri(saved);
-          }
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  const handleCaptureOrPickBill = async (source: 'camera' | 'gallery') => {
+    const saved = await pickAndPersistBillImage(source);
+    if (saved) setBillImageUri(saved);
   };
 
   const unitOptions = useMemo<UnitOption[]>(() => {
@@ -278,6 +250,20 @@ export function StockSheetModal({
       !isEmployee && stockInReason === 'PURCHASE' && parsedPurchasePrice > 0
         ? Math.round(parsedPurchasePrice * 100)
         : undefined;
+    const sellingPriceText = sellingPriceRupees.trim();
+    if (
+      !isEmployee &&
+      stockInReason === 'PURCHASE' &&
+      sellingPriceText &&
+      (!/^\d+(\.\d{1,2})?$/.test(sellingPriceText) || Number(sellingPriceText) <= 0)
+    ) {
+      setErrorMessage('Enter a valid selling price in rupees (greater than 0)');
+      return;
+    }
+    const newSellingPricePaise =
+      !isEmployee && stockInReason === 'PURCHASE' && sellingPriceText
+        ? Math.round(Number(sellingPriceText) * 100)
+        : undefined;
     if (isEmployee && requestDirection === 'REMOVE' && stockInMilli > product.stock_milli) {
       const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
       setErrorMessage(`Cannot remove more than available stock (${avail} ${product.unit}). Stock cannot be negative.`);
@@ -331,19 +317,24 @@ export function StockSheetModal({
         },
       });
 
-      if (purchaseTotalPaise !== undefined) {
-        const qtyDisplay =
-          activePackUnit && twoBoxComputed.packQtyMilli > 0 && twoBoxComputed.looseBaseMilli > 0
-            ? `${Number((twoBoxComputed.packQtyMilli / 1000).toFixed(3))} ${activePackUnit.name} + ${Number((twoBoxComputed.looseBaseMilli / 1000).toFixed(3))} ${product.unit}`
-            : `${Number(((entryMeta?.qtyMilli ?? stockInMilli) / 1000).toFixed(3))} ${entryMeta?.unitName ?? product.unit}`;
-        await db.stockPurchases.create({
-          name: product.name,
-          quantity: qtyDisplay,
-          amount_paise: purchaseTotalPaise,
-          image_uri: billImageUri,
-          note: `Stock-In (${stockInReason})`,
-        });
-      }
+      const qtyDisplay =
+        activePackUnit && twoBoxComputed.packQtyMilli > 0 && twoBoxComputed.looseBaseMilli > 0
+          ? `${Number((twoBoxComputed.packQtyMilli / 1000).toFixed(3))} ${activePackUnit.name} + ${Number((twoBoxComputed.looseBaseMilli / 1000).toFixed(3))} ${product.unit}`
+          : `${Number(((entryMeta?.qtyMilli ?? stockInMilli) / 1000).toFixed(3))} ${entryMeta?.unitName ?? product.unit}`;
+
+      await recordPurchaseDetailsForStockIn(db, {
+        productId: product.id,
+        productName: product.name,
+        baseQtyMilli: stockInMilli,
+        qtyDisplay,
+        purchaseTotalPaise,
+        supplierId: selectedSupplierId,
+        supplierName,
+        billImageUri,
+        newSellingPricePaise,
+        currentSellingPricePaise: product.price_paise,
+        notePrefix: `Stock-In (${stockInReason})`,
+      });
 
       runSyncCycle().catch(() => {});
 
@@ -644,48 +635,141 @@ export function StockSheetModal({
                 </View>
 
                 {!isEmployee && stockInReason === 'PURCHASE' ? (
-                  <View style={{ marginTop: 12, gap: 10 }}>
-                    <View>
-                      <Text style={styles.subLabel}>Total purchase cost (₹, optional):</Text>
-                      <TextInput
-                        style={styles.mainInput}
-                        value={purchasePriceRupees}
-                        onChangeText={setPurchasePriceRupees}
-                        keyboardType="decimal-pad"
-                        placeholder="Amount paid for this stock"
-                      />
-                      <Text style={{ fontSize: 12, color: theme.colors.text.secondary }}>
-                        Used to update the product’s average purchase cost.
-                      </Text>
+                  <View style={{ marginTop: 12, gap: 12 }}>
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.subLabel}>Total Cost Price (₹)</Text>
+                        <TextInput
+                          style={styles.mainInput}
+                          value={purchasePriceRupees}
+                          onChangeText={setPurchasePriceRupees}
+                          keyboardType="decimal-pad"
+                          placeholder="e.g. 1850"
+                        />
+                        {purchasePriceRupees.trim() && stockInMilli > 0 && /^\d+(\.\d{1,2})?$/.test(purchasePriceRupees.trim()) ? (
+                          <Text style={{ fontSize: 11, color: theme.colors.text.secondary, marginTop: 3 }}>
+                            = ₹{((Number(purchasePriceRupees) * 1000) / stockInMilli).toFixed(2)} / {product.unit}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.subLabel}>Selling Price (₹/{product.unit})</Text>
+                        <TextInput
+                          style={styles.mainInput}
+                          value={sellingPriceRupees}
+                          onChangeText={setSellingPriceRupees}
+                          keyboardType="decimal-pad"
+                          placeholder="Selling price"
+                        />
+                      </View>
                     </View>
+
                     <View>
-                      <Text style={styles.subLabel}>Purchase Bill Image (optional):</Text>
+                      <Text style={styles.subLabel}>From Seller / Supplier (optional)</Text>
+                      {suppliers.length > 0 ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
+                        >
+                          {suppliers.map((sup) => {
+                            const active = selectedSupplierId === sup.id;
+                            return (
+                              <TouchableOpacity
+                                key={sup.id}
+                                style={[
+                                  styles.unitMeasureChip,
+                                  active && styles.unitMeasureChipActive,
+                                ]}
+                                onPress={() => {
+                                  if (active) {
+                                    setSelectedSupplierId(null);
+                                    setSupplierName('');
+                                  } else {
+                                    setSelectedSupplierId(sup.id);
+                                    setSupplierName(sup.name);
+                                  }
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.unitMeasureText,
+                                    active && styles.unitMeasureTextActive,
+                                  ]}
+                                >
+                                  {sup.name}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      ) : null}
+                      <TextInput
+                        style={styles.noteInput}
+                        value={supplierName}
+                        onChangeText={(txt) => {
+                          setSupplierName(txt);
+                          setSelectedSupplierId(null);
+                        }}
+                        placeholder="Type seller / supplier name (e.g. Sharma Traders)"
+                        placeholderTextColor={theme.colors.text.muted}
+                      />
+                    </View>
+
+                    <View
+                      style={{
+                        backgroundColor: '#F8FAFC',
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        borderRadius: 12,
+                        padding: 12,
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={[styles.subLabel, { marginTop: 0 }]}>Purchase Bill Image (optional)</Text>
                       {billImageUri ? (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <Image
-                            source={{ uri: billImageUri }}
-                            style={{ width: 64, height: 64, borderRadius: 8, borderWidth: 1, borderColor: '#CBD5E1' }}
-                          />
-                          <TouchableOpacity
-                            style={[styles.quickChip, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
-                            onPress={handlePickBillImage}
-                          >
-                            <Text style={styles.quickChipText}>Change Bill</Text>
+                          <TouchableOpacity onPress={() => setShowBillPreview(true)}>
+                            <Image
+                              source={{ uri: billImageUri }}
+                              style={{ width: 64, height: 64, borderRadius: 8, borderWidth: 1, borderColor: '#CBD5E1' }}
+                            />
                           </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.clearChip, { paddingVertical: 10 }]}
-                            onPress={() => setBillImageUri(null)}
-                          >
-                            <Text style={styles.clearChipText}>Remove</Text>
-                          </TouchableOpacity>
+                          <View style={{ flex: 1, gap: 6 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#166534' }}>
+                              Bill photo attached (tap to view)
+                            </Text>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <TouchableOpacity
+                                style={[styles.quickChip, { flex: 1, alignItems: 'center', paddingVertical: 8 }]}
+                                onPress={() => handleCaptureOrPickBill('camera')}
+                              >
+                                <Text style={styles.quickChipText}>Retake</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.clearChip, { paddingVertical: 8 }]}
+                                onPress={() => setBillImageUri(null)}
+                              >
+                                <Text style={styles.clearChipText}>Remove</Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
                         </View>
                       ) : (
-                        <TouchableOpacity
-                          style={[styles.quickChip, { alignItems: 'center', paddingVertical: 11 }]}
-                          onPress={handlePickBillImage}
-                        >
-                          <Text style={styles.quickChipText}>+ Upload / Capture Bill Photo</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <TouchableOpacity
+                            style={[styles.quickChip, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                            onPress={() => handleCaptureOrPickBill('camera')}
+                          >
+                            <Text style={styles.quickChipText}>Camera</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.quickChip, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                            onPress={() => handleCaptureOrPickBill('gallery')}
+                          >
+                            <Text style={styles.quickChipText}>Upload from Gallery</Text>
+                          </TouchableOpacity>
+                        </View>
                       )}
                     </View>
                   </View>
@@ -925,6 +1009,41 @@ export function StockSheetModal({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <Modal
+        visible={showBillPreview && !!billImageUri}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowBillPreview(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.9)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: 16,
+          }}
+        >
+          {billImageUri ? (
+            <Image
+              source={{ uri: billImageUri }}
+              style={{ width: '100%', height: '75%', resizeMode: 'contain' }}
+            />
+          ) : null}
+          <TouchableOpacity
+            style={{
+              marginTop: 16,
+              backgroundColor: '#FFFFFF',
+              paddingHorizontal: 24,
+              paddingVertical: 10,
+              borderRadius: 10,
+            }}
+            onPress={() => setShowBillPreview(false)}
+          >
+            <Text style={{ fontWeight: '700', color: theme.colors.text.primary }}>Close Preview</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </Modal>
   );
 }
