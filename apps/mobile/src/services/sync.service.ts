@@ -226,6 +226,9 @@ export async function runSyncCycle(): Promise<SyncCycleResult> {
       pendingAfter,
     );
     if (result.pushed > 0 || result.pulled > 0) {
+      if (store.user?.role === 'OWNER') {
+        db.analytics.rebuildDirtyDays().catch(() => {});
+      }
       notifySyncListeners();
     }
   } else {

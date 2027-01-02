@@ -11,7 +11,8 @@ import { ExpenseRepository } from './repositories/expense.repository';
 import { StockPurchaseRepository } from './repositories/stock-purchase.repository';
 import { StockRequestRepository } from './repositories/stock-request.repository';
 import { CashCloseRepository } from './repositories/cash-close.repository';
-import type { PullChange, UserRole } from '@kirana/shared';
+import { AnalyticsRepository } from './repositories/analytics.repository';
+import { istDay, istDateStringFromDay, type PullChange, type UserRole } from '@kirana/shared';
 import { useSessionStore } from '../store/session.store';
 
 export interface DatabaseOptions {
@@ -42,6 +43,7 @@ export class AppDatabase {
   public readonly stockPurchases: StockPurchaseRepository;
   public readonly stockRequests: StockRequestRepository;
   public readonly cashClose: CashCloseRepository;
+  public readonly analytics: AnalyticsRepository;
 
   private isInitialized: boolean = false;
 
@@ -62,6 +64,7 @@ export class AppDatabase {
     this.stockPurchases = new StockPurchaseRepository(driver);
     this.stockRequests = new StockRequestRepository(driver);
     this.cashClose = new CashCloseRepository(driver);
+    this.analytics = new AnalyticsRepository(driver);
   }
 
   /**
@@ -310,11 +313,22 @@ export class AppDatabase {
 
           case 'stock_movement':
             await tx.runAsync(
-              `INSERT OR IGNORE INTO stock_movement (
+              `INSERT INTO stock_movement (
                  id, product_id, created_by, delta_milli, reason, ref_id, at,
                  entry_unit_id, entry_unit_name, entry_factor_milli, entry_qty_milli
                )
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 product_id = excluded.product_id,
+                 created_by = excluded.created_by,
+                 delta_milli = excluded.delta_milli,
+                 reason = excluded.reason,
+                 ref_id = excluded.ref_id,
+                 at = excluded.at,
+                 entry_unit_id = excluded.entry_unit_id,
+                 entry_unit_name = excluded.entry_unit_name,
+                 entry_factor_milli = excluded.entry_factor_milli,
+                 entry_qty_milli = excluded.entry_qty_milli;`,
               [
                 String(r.id),
                 String(r.product_id),
@@ -440,6 +454,23 @@ export class AppDatabase {
                   String(r.flag),
                   r.note ? String(r.note) : null,
                   toEpochMs(r.created_at),
+                ],
+              );
+            }
+            break;
+
+          case 'product_cost':
+            if (this.role === 'OWNER') {
+              await tx.runAsync(
+                `INSERT INTO product_cost (product_id, avg_cost_paise, updated_at)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT(product_id) DO UPDATE SET
+                   avg_cost_paise = excluded.avg_cost_paise,
+                   updated_at = excluded.updated_at;`,
+                [
+                  String(r.product_id),
+                  Number(r.avg_cost_paise),
+                  toEpochMs(r.updated_at ?? Date.now()),
                 ],
               );
             }
@@ -621,6 +652,66 @@ export class AppDatabase {
               ],
             );
             break;
+
+          case 'attendance_event': {
+            const atMs = toEpochMs(r.at);
+            const workDate = r.work_date ? String(r.work_date).slice(0, 10) : istDateStringFromDay(istDay(atMs));
+            await tx.runAsync(
+              `INSERT INTO attendance_event (id, user_id, work_date, kind, status, at, skew_seconds, marked_by, note)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 status = excluded.status,
+                 at = excluded.at,
+                 skew_seconds = excluded.skew_seconds,
+                 note = excluded.note;`,
+              [
+                String(r.id),
+                String(r.user_id),
+                workDate,
+                String(r.kind),
+                r.status ? String(r.status) : null,
+                atMs,
+                r.skew_seconds !== undefined && r.skew_seconds !== null ? Number(r.skew_seconds) : null,
+                String(r.marked_by ?? r.user_id),
+                r.note ? String(r.note) : null,
+              ],
+            );
+            break;
+          }
+        }
+
+        if (this.role === 'OWNER') {
+          const mark = async (kind: 'SALES' | 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER', ms: number) => {
+            await tx.runAsync(`INSERT OR IGNORE INTO rollup_dirty (kind, day) VALUES (?, ?);`, [
+              kind,
+              istDay(ms),
+            ]);
+          };
+          if (change.entity === 'sale') {
+            const ms = toEpochMs(r.sold_at);
+            await mark('SALES', ms);
+            await mark('PRODUCT', ms);
+            await mark('CUSTOMER', ms);
+          } else if (change.entity === 'ledger_entry') {
+            await mark('CUSTOMER', toEpochMs(r.at));
+          } else if (change.entity === 'purchase') {
+            await mark('SUPPLIER', toEpochMs(r.purchased_at));
+          } else if (change.entity === 'supplier_payment') {
+            await mark('SUPPLIER', toEpochMs(r.paid_at));
+          } else if (change.entity === 'sale_review' || change.entity === 'sale_item_cost') {
+            const saleId = r.sale_id ? String(r.sale_id) : null;
+            if (saleId) {
+              const sRow = await tx.getFirstAsync<{ sold_at: number }>(
+                `SELECT sold_at FROM sale WHERE id = ?;`,
+                [saleId],
+              );
+              if (sRow) {
+                await mark('SALES', sRow.sold_at);
+                await mark('PRODUCT', sRow.sold_at);
+                await mark('CUSTOMER', sRow.sold_at);
+              }
+            }
+          }
         }
         if (r.op_id) {
           await tx.runAsync(`DELETE FROM outbox WHERE op_id = ?;`, [String(r.op_id)]);
