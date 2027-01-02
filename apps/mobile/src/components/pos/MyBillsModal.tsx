@@ -347,7 +347,8 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[styles.billTabsRow, { paddingRight: 16 }]}
+            style={styles.billTabsScroll}
+            contentContainerStyle={styles.billTabsRow}
           >
             <TouchableOpacity
               style={[styles.billTabBtn, billTab === 'OWNER' && styles.billTabBtnActive]}
@@ -576,16 +577,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: theme.colors.text.primary,
   },
-  billTabsRow: {
-    flexDirection: 'row',
+  billTabsScroll: {
+    flexGrow: 0,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
+  billTabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 6,
+  },
   billTabBtn: {
-    flex: 1,
+    paddingHorizontal: 14,
     paddingVertical: 11,
     alignItems: 'center',
+    justifyContent: 'center',
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',
   },
