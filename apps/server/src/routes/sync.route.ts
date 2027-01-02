@@ -13,6 +13,8 @@ import {
   calculateSaleTotal,
   calculateMovingAverageCost,
   toBaseMilli,
+  istDay,
+  istDateStringFromDay,
   can,
   type PushOp,
   type OpResult,
@@ -1224,6 +1226,52 @@ async function applyOp(
       );
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
     }
+
+    case OP_TYPES.ATTENDANCE_EVENT: {
+      const a = op.payload;
+      const isOwner = user.role === 'OWNER';
+      if (!isOwner && (a.kind === 'MARK' || a.user_id !== userId)) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.FORBIDDEN };
+      }
+
+      const targetUserId = isOwner ? a.user_id : userId;
+      const markedBy = userId;
+      const workDate = istDateStringFromDay(istDay(a.at));
+      const skewSeconds = Math.round((Date.now() - a.at) / 1000);
+
+      // Rate limit: max 20 attendance events per person per IST day
+      const countRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM attendance_event
+         WHERE shop_id = $1 AND user_id = $2 AND work_date = $3::date`,
+        [shopId, targetUserId, workDate],
+      );
+      if ((countRes.rows[0]?.cnt ?? 0) >= 20) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.VALIDATION };
+      }
+
+      await client.query(
+        `INSERT INTO attendance_event (
+           id, shop_id, user_id, work_date, kind, status, at, skew_seconds, marked_by, note
+         )
+         VALUES ($1, $2, $3, $4::date, $5, $6, to_timestamp($7 / 1000.0), $8, $9, $10)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          a.id,
+          shopId,
+          targetUserId,
+          workDate,
+          a.kind,
+          a.status ?? null,
+          a.at,
+          skewSeconds,
+          markedBy,
+          a.note ?? null,
+        ],
+      );
+      await appendChangeLog(client, shopId, 'attendance_event', a.id, op.opId);
+      return { opId: op.opId, status: SYNC_STATUS.APPLIED };
+    }
   }
 }
 
@@ -1362,6 +1410,10 @@ async function hydrateEntityRow(
     }
     case 'audit_log': {
       const res = await client.query('SELECT * FROM audit_log WHERE shop_id = $1 AND id = $2', [shopId, entityId]);
+      return res.rows[0] ?? null;
+    }
+    case 'attendance_event': {
+      const res = await client.query('SELECT * FROM attendance_event WHERE shop_id = $1 AND id = $2', [shopId, entityId]);
       return res.rows[0] ?? null;
     }
     default:

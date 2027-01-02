@@ -281,6 +281,23 @@ export function serializeEntityRow(
       };
     }
 
+    case 'attendance_event': {
+      if (row.user_id !== user.id) {
+        return null;
+      }
+      return {
+        id: row.id,
+        user_id: row.user_id,
+        work_date: row.work_date,
+        kind: row.kind,
+        status: row.status ?? null,
+        at: row.at,
+        skew_seconds: row.skew_seconds ?? null,
+        marked_by: row.marked_by,
+        note: row.note ?? null,
+      };
+    }
+
     // Secret financial / back-office tables: NEVER visible to staff
     case 'sale_flag':
     case 'sale_item_cost':
