@@ -48,6 +48,7 @@ export function SyncHealthModal({ visible, onClose, onSynced }: SyncHealthModalP
   const [heldOpIds, setHeldOpIds] = useState<Record<string, boolean>>({});
   const conflictNotices = useSessionStore((state) => state.conflictNotices);
   const clearConflictNotices = useSessionStore((state) => state.clearConflictNotices);
+  const sessionExpired = useSessionStore((state) => state.sessionExpired);
 
   const handleRetryOp = async (opId: string) => {
     const db = await getDatabase();
@@ -175,6 +176,23 @@ export function SyncHealthModal({ visible, onClose, onSynced }: SyncHealthModalP
             </View>
           ) : (
             <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
+              {sessionExpired ? (
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5', borderWidth: 1 },
+                  ]}
+                >
+                  <Text style={[styles.cardHeading, { color: '#991B1B' }]}>
+                    SESSION EXPIRED (401)
+                  </Text>
+                  <Text style={{ fontSize: 13, color: '#7F1D1D', lineHeight: 18 }}>
+                    Your login session is no longer valid on the server. Go to Settings → Log Out
+                    and Log In again to resume cloud sync. Your offline data and pending queue are safe.
+                  </Text>
+                </View>
+              ) : null}
+
               {/* Server & Connectivity Box */}
               <View style={styles.card}>
                 <Text style={styles.cardHeading}>BACKEND CONNECTIVITY</Text>

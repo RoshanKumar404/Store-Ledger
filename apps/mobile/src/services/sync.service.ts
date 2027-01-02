@@ -229,7 +229,12 @@ export async function runSyncCycle(): Promise<SyncCycleResult> {
       notifySyncListeners();
     }
   } else {
-    store.setSyncStatus(pendingAfter > 0 ? 'WAITING' : 'OFFLINE', pendingAfter);
+    const authFailed =
+      useSessionStore.getState().sessionExpired || Boolean(result.error?.includes('401'));
+    store.setSyncStatus(
+      authFailed ? 'NEEDS_ATTENTION' : pendingAfter > 0 ? 'WAITING' : 'OFFLINE',
+      pendingAfter,
+    );
   }
 
   return result;

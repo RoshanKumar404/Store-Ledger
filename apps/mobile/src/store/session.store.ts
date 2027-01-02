@@ -47,12 +47,14 @@ export interface SessionState {
   pendingOpsCount: number;
   lastSyncedAt: number | null;
   upgradeRequired: boolean;
+  sessionExpired: boolean;
   conflictNotices: ConflictNoticeItem[];
 
   // Actions
   setServerUrl: (url: string) => void;
   setOnlineStatus: (isOnline: boolean) => void;
   setUpgradeRequired: (required: boolean) => void;
+  setSessionExpired: (expired: boolean) => void;
   addConflictNotices: (notices: ConflictNoticeItem[]) => void;
   clearConflictNotices: () => void;
   setSession: (params: {
@@ -86,11 +88,14 @@ export const useSessionStore = create<SessionState>((set) => ({
   pendingOpsCount: 0,
   lastSyncedAt: null,
   upgradeRequired: false,
+  sessionExpired: false,
   conflictNotices: [],
 
   setServerUrl: (url: string) => set({ serverUrl: url }),
 
   setUpgradeRequired: (upgradeRequired: boolean) => set({ upgradeRequired }),
+
+  setSessionExpired: (sessionExpired: boolean) => set({ sessionExpired }),
 
   addConflictNotices: (notices: ConflictNoticeItem[]) =>
     set((state) => ({
@@ -112,12 +117,14 @@ export const useSessionStore = create<SessionState>((set) => ({
       user,
       shop,
       isAuthenticated: true,
+      sessionExpired: false,
     }),
 
   updateTokens: (accessToken: string, refreshToken?: string) =>
     set((state) => ({
       accessToken,
       refreshToken: refreshToken ?? state.refreshToken,
+      sessionExpired: false,
     })),
 
   updateUser: (userUpdates: Partial<UserSession>) =>
@@ -156,6 +163,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       user: null,
       shop: null,
       isAuthenticated: false,
+      sessionExpired: false,
       syncStatus: 'ALL_SAVED',
       pendingOpsCount: 0,
     }),

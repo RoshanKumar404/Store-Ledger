@@ -505,12 +505,14 @@ export async function authenticatedFetch(
       headers.set('Authorization', `Bearer ${refreshedSession.accessToken}`);
       response = await fetch(url, { ...options, headers });
     } catch (refreshErr) {
-      // Refresh failed; return original 401 response without modifying local database
-      if (response.status === 426) {
-    useSessionStore.getState().setUpgradeRequired(true);
-  }
-
-  return response;
+      // Refresh failed; flag sessionExpired on 401/SESSION_EXPIRED without modifying local database
+      if (
+        refreshErr instanceof AuthError &&
+        (refreshErr.code === 'SESSION_EXPIRED' || refreshErr.code === 'NO_REFRESH_TOKEN')
+      ) {
+        useSessionStore.getState().setSessionExpired(true);
+      }
+      return response;
     }
   }
 
