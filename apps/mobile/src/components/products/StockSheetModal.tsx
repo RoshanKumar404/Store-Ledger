@@ -413,7 +413,7 @@ export function StockSheetModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View style={styles.sheetContainer}>
           {/* Header Bar */}
@@ -514,7 +514,12 @@ export function StockSheetModal({
             </View>
           ) : null}
 
-          <ScrollView style={styles.contentBody} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.contentBody}
+            contentContainerStyle={{ paddingBottom: 64 }}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
             {activeTab === 'STOCK_IN' ? (
               /* TAB 1: STOCK-IN (PURCHASE) */
               <View style={styles.tabContent}>
@@ -1058,8 +1063,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: theme.radii.lg,
     borderTopRightRadius: theme.radii.lg,
-    maxHeight: '90%',
-    paddingBottom: Platform.OS === 'android' ? 24 : 36,
+    maxHeight: '92%',
+    flexShrink: 1,
+    paddingBottom: Platform.OS === 'android' ? 16 : 36,
   },
   headerBar: {
     flexDirection: 'row',
@@ -1188,6 +1194,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   contentBody: {
+    flexShrink: 1,
     paddingHorizontal: 20,
     paddingTop: 16,
   },

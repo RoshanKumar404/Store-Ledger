@@ -351,7 +351,7 @@ export function ProductFormModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.modalBackdrop}
       >
         <View style={styles.sheetContainer}>
@@ -370,7 +370,12 @@ export function ProductFormModal({
             </View>
           ) : null}
 
-          <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.formScroll}
+            contentContainerStyle={{ paddingBottom: 64 }}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
             {/* Product Name */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Product Name *</Text>
@@ -837,8 +842,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 20,
     paddingHorizontal: 20,
-    paddingBottom: 36,
-    maxHeight: '90%',
+    paddingBottom: 16,
+    maxHeight: '92%',
+    flexShrink: 1,
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -878,6 +884,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   formScroll: {
+    flexShrink: 1,
     marginBottom: 10,
   },
   inputGroup: {
