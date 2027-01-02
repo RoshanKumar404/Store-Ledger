@@ -11,10 +11,16 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
 import { ProductService } from '../../services/product.service';
+import {
+  listActiveSuppliers,
+  pickAndPersistBillImage,
+  recordOwnerStockPurchase,
+} from '../../services/stock-purchase-analytics';
 import {
   isCountableUnit,
   parseOptionalQtyToMilli,
@@ -61,12 +67,17 @@ export function ProductFormModal({
   const [isCustomUnit, setIsCustomUnit] = useState<boolean>(false);
   const [customUnitInput, setCustomUnitInput] = useState<string>('');
   const [priceRupees, setPriceRupees] = useState('');
+  const [costPriceRupees, setCostPriceRupees] = useState('');
   const [lowStockInput, setLowStockInput] = useState('');
   const [lowStockPackInput, setLowStockPackInput] = useState('');
   const [barcode, setBarcode] = useState('');
   const [initialStockInput, setInitialStockInput] = useState('');
   const [initialStockPackInput, setInitialStockPackInput] = useState('');
   const [addStockInput, setAddStockInput] = useState('');
+  const [supplierName, setSupplierName] = useState('');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [billImageUri, setBillImageUri] = useState<string | null>(null);
   const [unitsList, setUnitsList] = useState<UnitOption[]>([]);
   const [draftPacks, setDraftPacks] = useState<
     Array<{ localKey: string; name: string; count: string; price: string }>
@@ -108,6 +119,10 @@ export function ProductFormModal({
         );
       }
       setBarcode(productToEdit.barcode || '');
+      setCostPriceRupees('');
+      setSupplierName('');
+      setSelectedSupplierId(null);
+      setBillImageUri(null);
       setInitialStockInput('');
       setInitialStockPackInput('');
       setAddStockInput('');
@@ -119,14 +134,24 @@ export function ProductFormModal({
       setIsCustomUnit(false);
       setCustomUnitInput('');
       setPriceRupees('');
+      setCostPriceRupees('');
       setLowStockInput('5');
       setLowStockPackInput('');
       setBarcode('');
       setInitialStockInput('');
       setInitialStockPackInput('');
       setAddStockInput('');
+      setSupplierName('');
+      setSelectedSupplierId(null);
+      setBillImageUri(null);
       setUnitsList([]);
       setDraftPacks([{ localKey: `pack-${Date.now()}`, name: '', count: '', price: '' }]);
+      if (visible) {
+        getDatabase()
+          .then((db) => listActiveSuppliers(db))
+          .then(setSuppliers)
+          .catch(() => {});
+      }
     }
     setErrorMessage(null);
   }, [productToEdit, visible]);
@@ -195,6 +220,13 @@ export function ProductFormModal({
       return;
     }
     const pricePaise = Math.round(parsedPrice * 100);
+
+    const costTrimmed = costPriceRupees.trim();
+    if (costTrimmed && !/^\d+(\.\d{1,2})?$/.test(costTrimmed)) {
+      setErrorMessage('Enter a valid cost price in Rupees (up to 2 decimal places)');
+      return;
+    }
+    const costPerUnitPaise = costTrimmed ? Math.round(Number(costTrimmed) * 100) : 0;
 
     // Validate draft pack sizes
     const seenPackNames = new Set<string>(
@@ -308,6 +340,40 @@ export function ProductFormModal({
           });
         }
       }
+
+      if (!isEditing && targetProductId && (costPerUnitPaise > 0 || billImageUri || supplierName.trim())) {
+        const db = await getDatabase();
+        if (initialStockMilli > 0) {
+          const totalCostPaise =
+            costPerUnitPaise > 0 ? Math.round((costPerUnitPaise * initialStockMilli) / 1000) : undefined;
+          const qtyDisplay = `${Number((initialStockMilli / 1000).toFixed(3))} ${finalUnit}`;
+          await recordOwnerStockPurchase(db, {
+            productId: targetProductId,
+            productName: trimmedName,
+            baseQtyMilli: initialStockMilli,
+            qtyDisplay,
+            purchaseTotalPaise: totalCostPaise,
+            supplierId: selectedSupplierId,
+            supplierName,
+            billImageUri,
+            notePrefix: 'Opening Stock Batch',
+          });
+        } else if (costPerUnitPaise > 0) {
+          const now = Date.now();
+          await db.driver
+            .runAsync(
+              `INSERT INTO product_cost (product_id, last_cost_paise, avg_cost_paise, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(product_id) DO UPDATE SET
+                 last_cost_paise = excluded.last_cost_paise,
+                 avg_cost_paise = excluded.avg_cost_paise,
+                 updated_at = excluded.updated_at;`,
+              [targetProductId, costPerUnitPaise, costPerUnitPaise, now],
+            )
+            .catch(() => {});
+          await db.analytics.markDirtyForTimestamp(['PRODUCT', 'SALES'], now).catch(() => {});
+        }
+      }
       onClose();
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to save product');
@@ -351,7 +417,7 @@ export function ProductFormModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.modalBackdrop}
       >
         <View style={styles.sheetContainer}>
@@ -370,7 +436,12 @@ export function ProductFormModal({
             </View>
           ) : null}
 
-          <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.formScroll}
+            contentContainerStyle={{ paddingBottom: 64 }}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
             {/* Product Name */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Product Name *</Text>
@@ -790,6 +861,140 @@ export function ProductFormModal({
               />
             </View>
 
+            {/* Cost Price, Supplier & Batch Bill Image (New Product) */}
+            {!isEditing ? (
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>
+                  Cost Price per {activeUnitLabel} (₹, Optional — for Profit)
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={costPriceRupees}
+                  onChangeText={setCostPriceRupees}
+                  placeholder="e.g. 9.50"
+                  placeholderTextColor={theme.colors.text.muted}
+                  keyboardType="decimal-pad"
+                  editable={!isSubmitting}
+                />
+                {costPriceRupees.trim() &&
+                /^\d+(\.\d{1,2})?$/.test(costPriceRupees.trim()) &&
+                basePricePaisePreview > 0 ? (
+                  <Text style={styles.fieldHint}>
+                    {(() => {
+                      const costP = Math.round(Number(costPriceRupees) * 100);
+                      const profitP = basePricePaisePreview - costP;
+                      const pct = ((profitP / basePricePaisePreview) * 100).toFixed(1);
+                      return `Profit: ₹${(profitP / 100).toFixed(2)} / ${activeUnitLabel} (${pct}%)`;
+                    })()}
+                  </Text>
+                ) : null}
+
+                <Text style={[styles.inputLabel, { marginTop: 14 }]}>
+                  From Seller / Supplier (Optional)
+                </Text>
+                {suppliers.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
+                  >
+                    {suppliers.map((sup) => {
+                      const active = selectedSupplierId === sup.id;
+                      return (
+                        <TouchableOpacity
+                          key={sup.id}
+                          style={[styles.unitChip, active && styles.unitChipSelected]}
+                          onPress={() => {
+                            if (active) {
+                              setSelectedSupplierId(null);
+                              setSupplierName('');
+                            } else {
+                              setSelectedSupplierId(sup.id);
+                              setSupplierName(sup.name);
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.unitChipText,
+                              active && styles.unitChipTextSelected,
+                            ]}
+                          >
+                            {sup.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+                <TextInput
+                  style={styles.input}
+                  value={supplierName}
+                  onChangeText={(txt) => {
+                    setSupplierName(txt);
+                    setSelectedSupplierId(null);
+                  }}
+                  placeholder="Type seller / supplier name"
+                  placeholderTextColor={theme.colors.text.muted}
+                  editable={!isSubmitting}
+                />
+
+                <Text style={[styles.inputLabel, { marginTop: 14 }]}>
+                  Batch Purchase Bill Image (Optional)
+                </Text>
+                {billImageUri ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Image
+                      source={{ uri: billImageUri }}
+                      style={{
+                        width: 60,
+                        height: 60,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: '#CBD5E1',
+                      }}
+                    />
+                    <TouchableOpacity
+                      style={[styles.quickStockBtn, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
+                      onPress={async () => {
+                        const saved = await pickAndPersistBillImage('camera');
+                        if (saved) setBillImageUri(saved);
+                      }}
+                    >
+                      <Text style={styles.quickStockBtnText}>Retake</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.deleteButton, { paddingVertical: 10, paddingHorizontal: 14 }]}
+                      onPress={() => setBillImageUri(null)}
+                    >
+                      <Text style={styles.deleteButtonText}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TouchableOpacity
+                      style={[styles.quickStockBtn, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                      onPress={async () => {
+                        const saved = await pickAndPersistBillImage('camera');
+                        if (saved) setBillImageUri(saved);
+                      }}
+                    >
+                      <Text style={styles.quickStockBtnText}>Camera</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.quickStockBtn, { flex: 1, alignItems: 'center', paddingVertical: 11 }]}
+                      onPress={async () => {
+                        const saved = await pickAndPersistBillImage('gallery');
+                        if (saved) setBillImageUri(saved);
+                      }}
+                    >
+                      <Text style={styles.quickStockBtnText}>Upload from Gallery</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            ) : null}
+
             {/* Action Buttons */}
             <View style={styles.actionRow}>
               <TouchableOpacity
@@ -837,8 +1042,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 20,
     paddingHorizontal: 20,
-    paddingBottom: 36,
-    maxHeight: '90%',
+    paddingBottom: 16,
+    maxHeight: '92%',
+    flexShrink: 1,
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -878,6 +1084,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   formScroll: {
+    flexShrink: 1,
     marginBottom: 10,
   },
   inputGroup: {

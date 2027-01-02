@@ -16,12 +16,13 @@ export class StockPurchaseRepository implements IStockPurchaseRepository {
     const now = Date.now();
     const createdAt = input.created_at ?? now;
     const imageUri = input.image_uri ?? null;
+    const stockMovementId = input.stock_movement_id ?? null;
     const note = input.note ?? null;
 
     await this.driver.runAsync(
-      `INSERT INTO stock_purchase (id, name, quantity, amount_paise, image_uri, note, created_at, updated_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL);`,
-      [id, input.name, input.quantity, input.amount_paise, imageUri, note, createdAt, now],
+      `INSERT INTO stock_purchase (id, name, quantity, amount_paise, image_uri, note, created_at, updated_at, deleted_at, stock_movement_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);`,
+      [id, input.name, input.quantity, input.amount_paise, imageUri, note, createdAt, now, stockMovementId],
     );
 
     return {
@@ -30,6 +31,7 @@ export class StockPurchaseRepository implements IStockPurchaseRepository {
       quantity: input.quantity,
       amount_paise: input.amount_paise,
       image_uri: imageUri,
+      stock_movement_id: stockMovementId,
       note,
       created_at: createdAt,
       updated_at: now,
@@ -136,7 +138,11 @@ export class StockPurchaseRepository implements IStockPurchaseRepository {
       this.driver.getFirstAsync<{ cnt: number | null }>(
         `SELECT COUNT(*) as cnt
          FROM stock_movement
-         WHERE reason = 'PURCHASE' AND delta_milli > 0 AND at >= ? AND at <= ?;`,
+         WHERE reason = 'PURCHASE' AND delta_milli > 0 AND at >= ? AND at <= ?
+           AND NOT EXISTS (
+             SELECT 1 FROM stock_purchase sp
+             WHERE sp.stock_movement_id = stock_movement.id AND sp.deleted_at IS NULL
+           );`,
         [startDate, endDate],
       ),
     ]);
@@ -172,6 +178,10 @@ export class StockPurchaseRepository implements IStockPurchaseRepository {
          FROM stock_movement sm
          LEFT JOIN product p ON p.id = sm.product_id
          WHERE sm.reason = 'PURCHASE' AND sm.delta_milli > 0 AND sm.at >= ? AND sm.at <= ?
+           AND NOT EXISTS (
+             SELECT 1 FROM stock_purchase sp
+             WHERE sp.stock_movement_id = sm.id AND sp.deleted_at IS NULL
+           )
          ORDER BY sm.at DESC;`,
         [startDate, endDate],
       ),

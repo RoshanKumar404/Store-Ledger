@@ -4,6 +4,7 @@ export interface StockPurchaseRecord {
   quantity: string;
   amount_paise: number;
   image_uri: string | null;
+  stock_movement_id?: string | null;
   note: string | null;
   created_at: number;
   updated_at: number;
@@ -15,6 +16,7 @@ export interface CreateStockPurchaseInput {
   quantity: string;
   amount_paise: number;
   image_uri?: string | null;
+  stock_movement_id?: string | null;
   note?: string | null;
   created_at?: number;
 }

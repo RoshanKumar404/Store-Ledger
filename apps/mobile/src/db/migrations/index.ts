@@ -10,6 +10,9 @@ import { migration008 } from './008_ensure_sale_columns';
 import { migration009 } from './009_v32_multi_unit';
 import { migration010 } from './010_ensure_v32_multi_unit';
 import { migration011 } from './011_v33_analytics_and_attendance';
+import { migration012 } from './012_purchase_bill_attachment';
+import { migration013 } from './013_supplier_payment_purchase_link';
+import { migration014 } from './014_stock_purchase_movement_link';
 
 export * from './migration.interface';
 export * from './001_initial_schema';
@@ -23,6 +26,9 @@ export * from './008_ensure_sale_columns';
 export * from './009_v32_multi_unit';
 export * from './010_ensure_v32_multi_unit';
 export * from './011_v33_analytics_and_attendance';
+export * from './012_purchase_bill_attachment';
+export * from './013_supplier_payment_purchase_link';
+export * from './014_stock_purchase_movement_link';
 
 /**
  * Sequential list of all migrations in ascending order.
@@ -40,4 +46,7 @@ export const migrations: IMigration[] = [
   migration009,
   migration010,
   migration011,
+  migration012,
+  migration013,
+  migration014,
 ];

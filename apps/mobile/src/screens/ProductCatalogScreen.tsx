@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -23,11 +23,12 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ProductWithStock } from '../db/repositories/interfaces/product.interface';
 
 interface ProductCatalogScreenProps {
+  refreshToken?: number;
   onBack?: () => void;
   onOpenAccount?: () => void;
 }
 
-export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogScreenProps) {
+export function ProductCatalogScreen({ onBack, onOpenAccount, refreshToken = 0 }: ProductCatalogScreenProps) {
   const {
     products,
     loading,
@@ -89,6 +90,10 @@ export function ProductCatalogScreen({ onBack, onOpenAccount }: ProductCatalogSc
     await refresh();
     setIsRefreshing(false);
   }, [refresh]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh, refreshToken]);
 
   const handleSeedSamples = useCallback(async () => {
     if (isSeeding) return;

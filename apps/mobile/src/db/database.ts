@@ -559,6 +559,49 @@ export class AppDatabase {
             }
             break;
 
+          case 'purchase':
+            if (this.role === 'OWNER' && r.supplier_id) {
+              await tx.runAsync(
+                `INSERT INTO purchase (id, supplier_id, total_paise, invoice_no, purchased_at, bill_image_uri)
+                 VALUES (?, ?, ?, ?, ?, NULL)
+                 ON CONFLICT(id) DO UPDATE SET supplier_id = excluded.supplier_id,
+                   total_paise = excluded.total_paise, invoice_no = excluded.invoice_no,
+                   purchased_at = excluded.purchased_at;`,
+                [String(r.id), String(r.supplier_id), Number(r.total_paise), r.invoice_no ? String(r.invoice_no) : null,
+                  toEpochMs(r.purchased_at ?? r.bought_at)],
+              );
+            }
+            break;
+
+          case 'purchase_item':
+            if (this.role === 'OWNER') {
+              const qtyMilli = Number(r.qty_milli);
+              const unitCostPaise = Number(r.unit_cost_paise);
+              await tx.runAsync(
+                `INSERT INTO purchase_item (id, purchase_id, product_id, qty_milli, unit_cost_paise, line_total_paise)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET qty_milli = excluded.qty_milli,
+                   unit_cost_paise = excluded.unit_cost_paise, line_total_paise = excluded.line_total_paise;`,
+                [String(r.id), String(r.purchase_id), String(r.product_id), qtyMilli, unitCostPaise,
+                  Math.round((qtyMilli * unitCostPaise) / 1000)],
+              );
+            }
+            break;
+
+          case 'supplier_payment':
+            if (this.role === 'OWNER') {
+              await tx.runAsync(
+                `INSERT INTO supplier_payment (id, supplier_id, purchase_id, amount_paise, payment_mode, paid_at, note)
+                 VALUES (?, ?, ?, ?, ?, ?, NULL)
+                 ON CONFLICT(id) DO UPDATE SET supplier_id = excluded.supplier_id,
+                   purchase_id = excluded.purchase_id, amount_paise = excluded.amount_paise,
+                   payment_mode = excluded.payment_mode, paid_at = excluded.paid_at;`,
+                [String(r.id), String(r.supplier_id), r.purchase_id ? String(r.purchase_id) : null,
+                  Number(r.amount_paise), String(r.method), toEpochMs(r.paid_at)],
+              );
+            }
+            break;
+
           case 'cash_close':
             if (this.role === 'OWNER') {
               await tx.runAsync(
@@ -695,7 +738,7 @@ export class AppDatabase {
           } else if (change.entity === 'ledger_entry') {
             await mark('CUSTOMER', toEpochMs(r.at));
           } else if (change.entity === 'purchase') {
-            await mark('SUPPLIER', toEpochMs(r.purchased_at));
+            await mark('SUPPLIER', toEpochMs(r.purchased_at ?? r.bought_at));
           } else if (change.entity === 'supplier_payment') {
             await mark('SUPPLIER', toEpochMs(r.paid_at));
           } else if (change.entity === 'sale_review' || change.entity === 'sale_item_cost') {

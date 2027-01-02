@@ -690,12 +690,21 @@ async function applyOp(
       if (reqRow.status !== 'PENDING') {
         return { opId: op.opId, status: SYNC_STATUS.DUPLICATE };
       }
+      if (d.purchase && ((d.approved_delta_milli ?? Number(reqRow.delta_milli)) <= 0 || reqRow.reason !== 'PURCHASE')) {
+        return { opId: op.opId, status: SYNC_STATUS.REJECTED, reason: REJECT_REASON.CONSTRAINT };
+      }
 
       await client.query(
         `UPDATE stock_request
-         SET status = $3, reviewed_by = $4, reviewed_at = to_timestamp($5 / 1000.0), review_note = $6
+         SET status = $3, reviewed_by = $4, reviewed_at = to_timestamp($5 / 1000.0), review_note = $6,
+             delta_milli = CASE WHEN $3 = 'APPROVED' THEN $7 ELSE delta_milli END,
+             entry_unit_id = CASE WHEN $3 = 'APPROVED' AND $7 <> delta_milli THEN NULL ELSE entry_unit_id END,
+             entry_unit_name = CASE WHEN $3 = 'APPROVED' AND $7 <> delta_milli THEN NULL ELSE entry_unit_name END,
+             entry_factor_milli = CASE WHEN $3 = 'APPROVED' AND $7 <> delta_milli THEN NULL ELSE entry_factor_milli END,
+             entry_qty_milli = CASE WHEN $3 = 'APPROVED' AND $7 <> delta_milli THEN NULL ELSE entry_qty_milli END
          WHERE shop_id = $1 AND id = $2`,
-        [shopId, d.request_id, d.decision, userId, d.reviewed_at, d.review_note ?? null],
+        [shopId, d.request_id, d.decision, userId, d.reviewed_at, d.review_note ?? null,
+          d.approved_delta_milli ?? Number(reqRow.delta_milli)],
       );
       await appendChangeLog(client, shopId, 'stock_request', d.request_id, op.opId);
 
@@ -715,14 +724,14 @@ async function applyOp(
             shopId,
             reqRow.product_id,
             userId,
-            Number(reqRow.delta_milli),
+            d.approved_delta_milli ?? Number(reqRow.delta_milli),
             mappedReason,
             d.request_id,
             d.reviewed_at,
-            reqRow.entry_unit_id ?? null,
-            reqRow.entry_unit_name ?? null,
-            reqRow.entry_factor_milli ?? null,
-            reqRow.entry_qty_milli ?? null,
+            (d.approved_delta_milli === undefined || d.approved_delta_milli === Number(reqRow.delta_milli)) ? reqRow.entry_unit_id ?? null : null,
+            (d.approved_delta_milli === undefined || d.approved_delta_milli === Number(reqRow.delta_milli)) ? reqRow.entry_unit_name ?? null : null,
+            (d.approved_delta_milli === undefined || d.approved_delta_milli === Number(reqRow.delta_milli)) ? reqRow.entry_factor_milli ?? null : null,
+            (d.approved_delta_milli === undefined || d.approved_delta_milli === Number(reqRow.delta_milli)) ? reqRow.entry_qty_milli ?? null : null,
           ],
         );
         await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
@@ -730,7 +739,7 @@ async function applyOp(
           client,
           shopId,
           reqRow.product_id,
-          Number(reqRow.delta_milli),
+          d.approved_delta_milli ?? Number(reqRow.delta_milli),
           op.opId,
         );
 
@@ -740,6 +749,56 @@ async function applyOp(
           [movementId, shopId, userId, d.reviewed_at, d.review_note ?? null],
         );
         await appendChangeLog(client, shopId, 'movement_review', movementId, op.opId);
+
+        if (d.purchase) {
+          const approvedQtyMilli = d.approved_delta_milli ?? Number(reqRow.delta_milli);
+          await client.query(
+            `INSERT INTO purchase (id, shop_id, supplier_id, created_by, total_paise, bought_at, invoice_no)
+             VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7)
+             ON CONFLICT (id) DO NOTHING`,
+            [d.purchase.id, shopId, d.purchase.supplier_id, userId, d.purchase.total_paise, d.reviewed_at, d.purchase.invoice_no ?? null],
+          );
+          await appendChangeLog(client, shopId, 'purchase', d.purchase.id, op.opId);
+          const purchaseItemId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO purchase_item (id, shop_id, purchase_id, product_id, qty_milli, unit_cost_paise)
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+            [purchaseItemId, shopId, d.purchase.id, reqRow.product_id, approvedQtyMilli, d.purchase.unit_cost_paise],
+          );
+          await appendChangeLog(client, shopId, 'purchase_item', purchaseItemId, op.opId);
+          if (d.purchase.paid_now_paise > 0 && d.purchase.payment_id && d.purchase.payment_method) {
+            await client.query(
+              `INSERT INTO supplier_payment (id, shop_id, supplier_id, purchase_id, amount_paise, method, paid_at, created_by)
+               VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8)
+               ON CONFLICT (id) DO NOTHING`,
+              [d.purchase.payment_id, shopId, d.purchase.supplier_id, d.purchase.id, d.purchase.paid_now_paise, d.purchase.payment_method, d.reviewed_at, userId],
+            );
+            await appendChangeLog(client, shopId, 'supplier_payment', d.purchase.payment_id, op.opId);
+          }
+          const avgCostRes = await client.query<{ avg_cost_paise: string }>(
+            `SELECT avg_cost_paise FROM product_cost WHERE shop_id = $1 AND product_id = $2`,
+            [shopId, reqRow.product_id],
+          );
+          const stockRes = await client.query<{ stock_milli: string }>(
+            `SELECT stock_milli FROM stock_level WHERE shop_id = $1 AND product_id = $2`,
+            [shopId, reqRow.product_id],
+          );
+          const stockAfter = Number(stockRes.rows[0]?.stock_milli ?? approvedQtyMilli);
+          const avgCost = calculateMovingAverageCost(
+            Math.max(0, stockAfter - approvedQtyMilli),
+            Number(avgCostRes.rows[0]?.avg_cost_paise ?? 0),
+            approvedQtyMilli,
+            d.purchase.unit_cost_paise,
+          );
+          await client.query(
+            `INSERT INTO product_cost (shop_id, product_id, avg_cost_paise, last_cost_paise)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (shop_id, product_id) DO UPDATE
+             SET avg_cost_paise = EXCLUDED.avg_cost_paise, last_cost_paise = EXCLUDED.last_cost_paise`,
+            [shopId, reqRow.product_id, avgCost, d.purchase.unit_cost_paise],
+          );
+          await appendChangeLog(client, shopId, 'product_cost', reqRow.product_id, op.opId);
+        }
       }
 
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };
@@ -811,10 +870,10 @@ async function applyOp(
     case OP_TYPES.PURCHASE_CREATE: {
       const p = op.payload;
       await client.query(
-        `INSERT INTO purchase (id, shop_id, supplier_id, created_by, total_paise, bought_at)
-         VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0))
+        `INSERT INTO purchase (id, shop_id, supplier_id, created_by, total_paise, bought_at, invoice_no)
+         VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7)
          ON CONFLICT (id) DO NOTHING`,
-        [p.id, shopId, p.supplier_id, userId, p.total_paise, p.bought_at],
+        [p.id, shopId, p.supplier_id, userId, p.total_paise, p.bought_at, p.invoice_no ?? null],
       );
       await appendChangeLog(client, shopId, 'purchase', p.id, op.opId);
 
@@ -827,45 +886,50 @@ async function applyOp(
         );
         await appendChangeLog(client, shopId, 'purchase_item', item.id, op.opId);
 
-        // Add purchase stock movement
-        const movementId = crypto.randomUUID();
+        if (!p.stock_already_added) {
+          // Purchase is the stock source for callers that have not already recorded a stock movement.
+          const movementId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'PURCHASE', $6, to_timestamp($7 / 1000.0))`,
+            [movementId, shopId, item.product_id, userId, item.qty_milli, p.id, p.bought_at],
+          );
+          await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
+          await updateStockLevelProjection(client, shopId, item.product_id, item.qty_milli, op.opId);
+        }
+
+        if (!p.cost_already_added) {
+          const currentCostRes = await client.query<{ avg_cost_paise: string }>(
+            'SELECT avg_cost_paise FROM product_cost WHERE shop_id = $1 AND product_id = $2',
+            [shopId, item.product_id],
+          );
+          const oldAvgCost = currentCostRes.rows[0] ? Number(currentCostRes.rows[0].avg_cost_paise) : 0;
+          const stockRes = await client.query<{ stock_milli: string }>(
+            'SELECT stock_milli FROM stock_level WHERE shop_id = $1 AND product_id = $2',
+            [shopId, item.product_id],
+          );
+          const stockAfter = Number(stockRes.rows[0]?.stock_milli ?? item.qty_milli);
+          const stockBefore = stockAfter - item.qty_milli;
+          const newAvg = calculateMovingAverageCost(stockBefore, oldAvgCost, item.qty_milli, item.unit_cost_paise);
+          await client.query(
+            `INSERT INTO product_cost (shop_id, product_id, avg_cost_paise, last_cost_paise)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (shop_id, product_id)
+             DO UPDATE SET avg_cost_paise = EXCLUDED.avg_cost_paise, last_cost_paise = EXCLUDED.last_cost_paise`,
+            [shopId, item.product_id, newAvg, item.unit_cost_paise],
+          );
+          await appendChangeLog(client, shopId, 'product_cost', item.product_id, op.opId);
+        }
+      }
+
+      if ((p.paid_now_paise ?? 0) > 0 && p.payment_id && p.payment_method) {
         await client.query(
-          `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
-           VALUES ($1, $2, $3, $4, $5, 'PURCHASE', $6, to_timestamp($7 / 1000.0))`,
-          [movementId, shopId, item.product_id, userId, item.qty_milli, p.id, p.bought_at],
+          `INSERT INTO supplier_payment (id, shop_id, supplier_id, purchase_id, amount_paise, method, paid_at, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8)
+           ON CONFLICT (id) DO NOTHING`,
+          [p.payment_id, shopId, p.supplier_id, p.id, p.paid_now_paise, p.payment_method, p.bought_at, userId],
         );
-        await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
-        await updateStockLevelProjection(client, shopId, item.product_id, item.qty_milli, op.opId);
-
-        // Compute moving average cost (§3.3)
-        const currentCostRes = await client.query<{ avg_cost_paise: string }>(
-          'SELECT avg_cost_paise FROM product_cost WHERE shop_id = $1 AND product_id = $2',
-          [shopId, item.product_id],
-        );
-        const oldAvgCost = currentCostRes.rows[0] ? Number(currentCostRes.rows[0].avg_cost_paise) : 0;
-
-        const stockRes = await client.query<{ stock_milli: string }>(
-          'SELECT stock_milli FROM stock_level WHERE shop_id = $1 AND product_id = $2',
-          [shopId, item.product_id],
-        );
-        const stockAfter = Number(stockRes.rows[0]?.stock_milli ?? item.qty_milli);
-        const stockBefore = stockAfter - item.qty_milli;
-
-        const newAvg = calculateMovingAverageCost(
-          stockBefore,
-          oldAvgCost,
-          item.qty_milli,
-          item.unit_cost_paise,
-        );
-
-        await client.query(
-          `INSERT INTO product_cost (shop_id, product_id, avg_cost_paise, last_cost_paise)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (shop_id, product_id)
-           DO UPDATE SET avg_cost_paise = EXCLUDED.avg_cost_paise, last_cost_paise = EXCLUDED.last_cost_paise`,
-          [shopId, item.product_id, newAvg, item.unit_cost_paise],
-        );
-        await appendChangeLog(client, shopId, 'product_cost', item.product_id, op.opId);
+        await appendChangeLog(client, shopId, 'supplier_payment', p.payment_id, op.opId);
       }
 
       return { opId: op.opId, status: SYNC_STATUS.APPLIED };

@@ -195,6 +195,7 @@ export default function DashboardScreen() {
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [showAddTransactionModal, setShowAddTransactionModal] = useState<boolean>(false);
+  const [transactionRefreshToken, setTransactionRefreshToken] = useState(0);
 
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const translateYAnim = useRef(new Animated.Value(0)).current;
@@ -389,7 +390,7 @@ export default function DashboardScreen() {
 
   const renderActiveScreen = () => {
     if (activeDockTab === 'ANALYTICS' && user?.role === 'OWNER') {
-      return <AnalyticsHubScreen />;
+      return <AnalyticsHubScreen refreshToken={transactionRefreshToken} />;
     }
 
     if (activeDockTab === 'ATTENDANCE') {
@@ -399,6 +400,7 @@ export default function DashboardScreen() {
     if (activeDockTab === 'REPORT' && canViewReports) {
       return (
         <TodayScreen
+          refreshToken={transactionRefreshToken}
           onOpenSell={() => setActiveDockTab('SALES')}
           onOpenCatalog={() => setActiveDockTab('STOCK')}
           onOpenCustomers={() => setActiveDockTab('CUSTOMERS')}
@@ -408,7 +410,7 @@ export default function DashboardScreen() {
     }
 
     if (activeDockTab === 'STOCK' && canViewStock) {
-      return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} />;
+      return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} refreshToken={transactionRefreshToken} />;
     }
 
     if (activeDockTab === 'CUSTOMERS') {
@@ -447,7 +449,7 @@ export default function DashboardScreen() {
         />
       );
     }
-    return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} />;
+    return <ProductCatalogScreen onBack={handleBackToDefault} onOpenAccount={() => setShowAccountModal(true)} refreshToken={transactionRefreshToken} />;
   };
 
   const availableTabs = DOCK_TABS.filter((tab) => {
@@ -510,6 +512,7 @@ export default function DashboardScreen() {
       <AddTransactionModal
         visible={showAddTransactionModal}
         onClose={() => setShowAddTransactionModal(false)}
+        onTransactionSaved={() => setTransactionRefreshToken((current) => current + 1)}
       />
 
       {/* Settings & Account Modal */}

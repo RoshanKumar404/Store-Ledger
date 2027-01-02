@@ -439,7 +439,7 @@ export class SaleRepository implements ISaleRepository {
                 COALESCE(ud.display_name, ud.name, 'Salesman ' || substr(s.created_by, 1, 4)) AS name
          FROM sale s
          LEFT JOIN user_directory ud ON ud.id = s.created_by
-         WHERE s.created_by != ? AND s.created_by != 'owner'
+         WHERE s.created_by != ? AND s.created_by != 'owner' AND COALESCE(ud.role, '') != 'OWNER'
          UNION
          SELECT id, COALESCE(display_name, name, 'Salesman') AS name
          FROM user_directory
@@ -464,8 +464,11 @@ export class SaleRepository implements ISaleRepository {
     const params: unknown[] = [];
 
     if (filter.createdBy) {
-      clauses.push("s.created_by = ? AND COALESCE(r.note, '') != 'Edited & Verified'");
+      clauses.push('s.created_by = ?');
       params.push(filter.createdBy);
+    }
+    if (filter.excludeEditedAndVerified) {
+      clauses.push("COALESCE(r.note, '') != 'Edited & Verified'");
     }
     if (filter.excludeCreatedBy) {
       clauses.push("(s.created_by != ? OR r.note = 'Edited & Verified')");
@@ -520,6 +523,7 @@ export class SaleRepository implements ISaleRepository {
       `
       SELECT s.id, s.bill_no, s.customer_id, c.name AS customer_name, c.customer_no,
              s.created_by, COALESCE(ud.display_name, ud.name) AS created_by_name,
+             ud.role AS created_by_role,
              s.total_paise, s.payment, s.sold_at,
              r.decision, r.note AS review_note,
              ${flagSelect}

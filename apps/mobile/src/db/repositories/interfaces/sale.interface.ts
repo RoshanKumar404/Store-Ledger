@@ -82,6 +82,7 @@ export interface BillsPageFilter {
   customerId?: string;
   createdBy?: string;
   excludeCreatedBy?: string;
+  excludeEditedAndVerified?: boolean;
   dateFromMs?: number;
   dateToMs?: number;
   includeFlagCount?: boolean;
@@ -97,6 +98,7 @@ export interface BillsListRow {
   customer_no: string | null;
   created_by: string;
   created_by_name?: string | null;
+  created_by_role?: string | null;
   total_paise: number;
   payment: 'CASH' | 'UPI' | 'CREDIT';
   sold_at: number;

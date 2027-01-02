@@ -353,10 +353,35 @@ export const StockRequestDecidePayloadSchema = z
     request_id: z.string().uuid(),
     decision: z.enum(REVIEW_DECISIONS),
     movement_id: z.string().uuid().optional(),
+    approved_delta_milli: z.number().int().min(-LIMITS.MAX_QUANTITY_MILLI).max(LIMITS.MAX_QUANTITY_MILLI).optional(),
+    purchase: z.object({
+      id: z.string().uuid(),
+      supplier_id: z.string().uuid(),
+      total_paise: z.number().int().positive().max(LIMITS.MAX_PRICE_PAISE),
+      unit_cost_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+      invoice_no: z.string().trim().max(80).nullable().optional(),
+      paid_now_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
+      payment_id: z.string().uuid().nullable().optional(),
+      payment_method: z.enum(SUPPLIER_PAYMENT_METHODS).nullable().optional(),
+    }).strict().optional(),
     review_note: z.string().trim().max(240).nullable().optional(),
     reviewed_at: z.number().int(),
   })
-  .strict();
+  .strict()
+  .refine((d) => d.decision !== 'APPROVED' || (d.approved_delta_milli === undefined || d.approved_delta_milli !== 0), {
+    message: 'approved_delta_milli cannot be zero',
+  })
+  .refine((d) => !d.purchase || d.decision === 'APPROVED', {
+    message: 'Purchase details require an approved stock request',
+  })
+  .refine((d) => !d.purchase || d.purchase.paid_now_paise <= d.purchase.total_paise, {
+    message: 'Payment cannot exceed purchase total',
+  })
+  .refine((d) => !d.purchase || (d.purchase.paid_now_paise === 0
+    ? !d.purchase.payment_id && !d.purchase.payment_method
+    : !!d.purchase.payment_id && !!d.purchase.payment_method), {
+    message: 'A positive payment requires an id and payment method',
+  });
 
 export type StockRequestDecidePayload = z.infer<typeof StockRequestDecidePayloadSchema>;
 
@@ -452,9 +477,19 @@ export const PurchaseCreatePayloadSchema = z
     supplier_id: z.string().uuid(),
     total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
     bought_at: z.number().int(),
+    invoice_no: z.string().trim().max(80).nullable().optional(),
+    stock_already_added: z.boolean().optional(),
+    cost_already_added: z.boolean().optional(),
+    paid_now_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE).optional(),
+    payment_id: z.string().uuid().nullable().optional(),
+    payment_method: z.enum(SUPPLIER_PAYMENT_METHODS).nullable().optional(),
     items: z.array(PurchaseItemSchema).min(1, 'Purchase must contain at least one item'),
   })
-  .strict();
+  .strict()
+  .refine((d) => (d.paid_now_paise ?? 0) <= d.total_paise, { message: 'Payment cannot exceed purchase total' })
+  .refine((d) => (d.paid_now_paise ?? 0) === 0
+    ? !d.payment_id && !d.payment_method
+    : !!d.payment_id && !!d.payment_method, { message: 'A positive payment requires an id and payment method' });
 
 export type PurchaseCreatePayload = z.infer<typeof PurchaseCreatePayloadSchema>;
 

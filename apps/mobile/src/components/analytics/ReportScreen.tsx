@@ -7,6 +7,7 @@ import {
   ScrollView,
   Modal,
   ActivityIndicator,
+  Image,
   SafeAreaView,
   Platform,
   StatusBar,
@@ -29,6 +30,7 @@ export interface ReportRow {
   filterKeys?: string[];
   cells: Record<string, string>;
   badgeColor?: string;
+  attachmentUri?: string | null;
   raw?: unknown;
 }
 
@@ -101,6 +103,7 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
   const [searchedSubjects, setSearchedSubjects] = useState<SubjectOption[]>([]);
   const [selectedSubjectLabel, setSelectedSubjectLabel] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -355,13 +358,16 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
                 filteredRows.map((row) => {
                   const canDrill =
                     Boolean(definition.onRowPress) ||
-                    (Boolean(definition.drillDownSubjectOnRowPress) && filters.subjectId === null);
+                    (Boolean(definition.drillDownSubjectOnRowPress) && filters.subjectId === null) ||
+                    Boolean(row.attachmentUri);
                   return (
                     <TouchableOpacity
                       key={row.id}
                       disabled={!canDrill}
                       onPress={() => {
-                        if (definition.onRowPress) {
+                        if (row.attachmentUri) {
+                          setPreviewImageUri(row.attachmentUri);
+                        } else if (definition.onRowPress) {
                           definition.onRowPress(row);
                         } else if (definition.drillDownSubjectOnRowPress && filters.subjectId === null) {
                           setSelectedBucketKey(null);
@@ -484,6 +490,24 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
           </View>
         </Modal>
       ) : null}
+      <Modal
+        visible={Boolean(previewImageUri)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewImageUri(null)}
+      >
+        <View style={styles.imagePreviewOverlay}>
+          <View style={styles.imagePreviewHeader}>
+            <Text style={styles.imagePreviewTitle}>Purchase bill</Text>
+            <TouchableOpacity onPress={() => setPreviewImageUri(null)} accessibilityLabel="Close bill preview">
+              <Text style={styles.imagePreviewClose}>Close</Text>
+            </TouchableOpacity>
+          </View>
+          {previewImageUri ? (
+            <Image source={{ uri: previewImageUri }} style={styles.imagePreview} resizeMode="contain" />
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -753,5 +777,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: theme.colors.text.muted,
     marginTop: 2,
+  },
+  imagePreviewOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 24,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+  },
+  imagePreviewHeader: {
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  imagePreviewTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  imagePreviewClose: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    padding: 8,
+  },
+  imagePreview: {
+    flex: 1,
+    width: '100%',
   },
 });

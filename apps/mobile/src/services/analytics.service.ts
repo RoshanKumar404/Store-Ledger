@@ -573,7 +573,9 @@ export class AnalyticsService {
                 date: fmtDate(p.purchased_at),
                 inv: p.invoice_no || `#${p.id.slice(0, 6)}`,
                 total: fmtRs(p.total_paise),
+                bill: p.bill_image_uri ? 'View bill' : '—',
               },
+              attachmentUri: p.bill_image_uri,
             };
           });
           for (const pay of payments) {
@@ -614,6 +616,7 @@ export class AnalyticsService {
               { key: 'date', label: 'Date' },
               { key: 'inv', label: 'Invoice' },
               { key: 'total', label: 'Total', align: 'right' },
+              { key: 'bill', label: 'Bill', align: 'right' },
             ],
             rows,
           };
@@ -656,6 +659,61 @@ export class AnalyticsService {
               name: s.name,
               pur: fmtRs(s.purchased_paise),
               rest: fmtRs(s.purchased_paise - s.paid_paise),
+            },
+          })),
+        };
+      },
+    };
+
+    const purchaseBillsDef: ReportDefinition = {
+      id: 'purchase_bills',
+      title: 'Purchase Bills',
+      onExport: async (_f, data) => exportReportCsv('purchase_bills', data.columns, data.rows),
+      load: async (f: ReportFilterState) => {
+        const purchases = await this.db.stockPurchases.list({
+          startDate: f.fromMs,
+          endDate: f.toMs,
+          limit: 500,
+        });
+        const buckets = bucketRange(f.fromMs, f.toMs);
+        const totalsByBucket = buckets.map(() => 0);
+        for (const purchase of purchases) {
+          const index = buckets.findIndex(
+            (bucket) => purchase.created_at >= bucket.fromMs && purchase.created_at < bucket.toMs,
+          );
+          if (index >= 0) totalsByBucket[index] = (totalsByBucket[index] ?? 0) + purchase.amount_paise;
+        }
+        const attachedCount = purchases.filter((purchase) => Boolean(purchase.image_uri)).length;
+
+        return {
+          kpis: [
+            { id: 'count', label: 'Purchases', valueText: String(purchases.length) },
+            { id: 'total', label: 'Purchase cost', valueText: fmtRs(purchases.reduce((sum, purchase) => sum + purchase.amount_paise, 0)) },
+            { id: 'attached', label: 'Bills attached', valueText: String(attachedCount), tone: 'positive' },
+            { id: 'missing', label: 'No photo', valueText: String(purchases.length - attachedCount) },
+          ],
+          chart: buildChartModel({
+            unit: 'paise',
+            buckets,
+            series: [{ id: 'purchases', label: 'Purchase cost', type: 'bar', values: totalsByBucket }],
+          }),
+          columns: [
+            { key: 'date', label: 'Date', flex: 0.8 },
+            { key: 'item', label: 'Item / quantity', flex: 1.5 },
+            { key: 'total', label: 'Total', align: 'right', flex: 0.8 },
+            { key: 'bill', label: 'Bill', align: 'right', flex: 0.7 },
+          ],
+          rows: purchases.map((purchase) => ({
+            id: purchase.id,
+            bucketKey: buckets.find(
+              (bucket) => purchase.created_at >= bucket.fromMs && purchase.created_at < bucket.toMs,
+            )?.key,
+            attachmentUri: purchase.image_uri,
+            cells: {
+              date: fmtDate(purchase.created_at),
+              item: `${purchase.name} · ${purchase.quantity}`,
+              total: fmtRs(purchase.amount_paise),
+              bill: purchase.image_uri ? 'View' : '—',
             },
           })),
         };
@@ -894,6 +952,7 @@ export class AnalyticsService {
       customers: customersDef,
       udhaar: udhaarDef,
       suppliers: suppliersDef,
+      purchase_bills: purchaseBillsDef,
       products: productsDef,
       stock_health: stockHealthDef,
       staff_performance: staffPerfDef,
