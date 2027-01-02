@@ -1,5 +1,3 @@
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import {
   abcClass,
   agingFifo,
@@ -47,6 +45,8 @@ export async function exportReportCsv(
   columns: ReportColumn[],
   rows: ReportRow[],
 ): Promise<void> {
+  const FileSystem = await import('expo-file-system');
+  const Sharing = await import('expo-sharing');
   const header = columns.map((c) => csvSafeCell(c.label)).join(',');
   const body = rows.map((r) => columns.map((c) => csvSafeCell(r.cells[c.key] ?? '')).join(','));
   const csv = [header, ...body].join('\n');
