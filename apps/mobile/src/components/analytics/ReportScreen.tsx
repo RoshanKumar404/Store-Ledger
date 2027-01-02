@@ -10,6 +10,7 @@ import {
   SafeAreaView,
   Platform,
   StatusBar,
+  TextInput,
 } from 'react-native';
 import type { ChartModel, Kpi, ReconCheck } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
@@ -25,6 +26,7 @@ export interface ReportColumn {
 export interface ReportRow {
   id: string;
   bucketKey?: string;
+  filterKeys?: string[];
   cells: Record<string, string>;
   badgeColor?: string;
   raw?: unknown;
@@ -62,8 +64,11 @@ export interface ReportDefinition {
   id: string;
   title: string;
   subjects?: SubjectOption[];
+  searchSubjects?: (query: string) => Promise<SubjectOption[]>;
+  allSubjectLabel?: string;
   subjectLabel?: string;
   drillDownSubjectOnRowPress?: boolean;
+  clickableKpis?: boolean;
   load: (filters: ReportFilterState) => Promise<ReportData>;
   onRowPress?: (row: ReportRow) => void;
   onExport?: (filters: ReportFilterState, data: ReportData) => Promise<void>;
@@ -90,7 +95,11 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
   const [loading, setLoading] = useState<boolean>(true);
   const [activeChipId, setActiveChipId] = useState<string | null>(null);
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [selectedKpiId, setSelectedKpiId] = useState<string | null>(null);
   const [showSubjectPicker, setShowSubjectPicker] = useState<boolean>(false);
+  const [subjectSearch, setSubjectSearch] = useState<string>('');
+  const [searchedSubjects, setSearchedSubjects] = useState<SubjectOption[]>([]);
+  const [selectedSubjectLabel, setSelectedSubjectLabel] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
   const loadData = useCallback(async () => {
@@ -110,6 +119,24 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!showSubjectPicker || !definition.searchSubjects) return;
+    const q = subjectSearch.trim();
+    if (!q) {
+      setSearchedSubjects([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const res = await definition.searchSubjects!(q);
+      if (!cancelled) setSearchedSubjects(res);
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showSubjectPicker, subjectSearch, definition]);
+
   const activeSeriesIds = useMemo(() => {
     if (!data?.metricChips || data.metricChips.length === 0) return undefined;
     const chip = data.metricChips.find((c) => c.id === activeChipId) ?? data.metricChips[0];
@@ -118,18 +145,25 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
 
   const filteredRows = useMemo(() => {
     if (!data) return [];
-    if (!selectedBucketKey) return data.rows;
-    return data.rows.filter((r) => r.bucketKey === selectedBucketKey);
-  }, [data, selectedBucketKey]);
+    let rows = data.rows;
+    if (selectedBucketKey) {
+      rows = rows.filter((r) => r.bucketKey === selectedBucketKey);
+    }
+    if (selectedKpiId && definition.clickableKpis && selectedKpiId !== 'total') {
+      rows = rows.filter((r) => r.filterKeys?.includes(selectedKpiId));
+    }
+    return rows;
+  }, [data, selectedBucketKey, selectedKpiId, definition.clickableKpis]);
 
   const selectedSubject = useMemo(() => {
+    if (selectedSubjectLabel) return { id: filters.subjectId, label: selectedSubjectLabel };
     if (!definition.subjects) return null;
     return (
       definition.subjects.find((s) => s.id === filters.subjectId) ??
       definition.subjects[0] ??
       null
     );
-  }, [definition.subjects, filters.subjectId]);
+  }, [definition.subjects, filters.subjectId, selectedSubjectLabel]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -163,16 +197,22 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Subject Picker */}
-        {definition.subjects && definition.subjects.length > 0 ? (
+        {definition.subjects || definition.searchSubjects ? (
           <TouchableOpacity
             style={styles.subjectPicker}
-            onPress={() => setShowSubjectPicker(true)}
+            onPress={() => {
+              setSubjectSearch('');
+              setSearchedSubjects([]);
+              setShowSubjectPicker(true);
+            }}
             activeOpacity={0.8}
           >
             <View style={{ flex: 1 }}>
               <Text style={styles.subjectName} numberOfLines={1}>
-                {selectedSubject?.label || 'All'}
-                {selectedSubject?.subLabel ? `  ${selectedSubject.subLabel}` : ''}
+                {selectedSubject?.label || definition.allSubjectLabel || 'All'}
+                {selectedSubject && 'subLabel' in selectedSubject && selectedSubject.subLabel
+                  ? `  ${selectedSubject.subLabel}`
+                  : ''}
               </Text>
             </View>
             <Text style={styles.chevron}>▾</Text>
@@ -198,16 +238,28 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
             {/* KPI 2x2 Grid */}
             <View style={styles.kpiGrid}>
               {data.kpis.map((k) => {
+                const isSelectedKpi = Boolean(definition.clickableKpis && selectedKpiId === k.id);
                 const valColor =
                   k.tone === 'positive'
                     ? '#15803D'
                     : k.tone === 'danger'
                       ? '#DC2626'
                       : k.tone === 'warning'
-                        ? '#B45309'
+                        ? theme.colors.brand.amberDark
                         : theme.colors.text.primary;
                 return (
-                  <View key={k.id} style={styles.kpiCard}>
+                  <TouchableOpacity
+                    key={k.id}
+                    disabled={!definition.clickableKpis}
+                    activeOpacity={0.75}
+                    onPress={() =>
+                      setSelectedKpiId((prev) => (prev === k.id ? null : k.id))
+                    }
+                    style={[
+                      styles.kpiCard,
+                      isSelectedKpi && styles.kpiCardSelected,
+                    ]}
+                  >
                     <Text style={styles.kpiLabel} numberOfLines={1}>
                       {k.label}
                     </Text>
@@ -224,7 +276,7 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
                         {k.subText}
                       </Text>
                     ) : null}
-                  </View>
+                  </TouchableOpacity>
                 );
               })}
             </View>
@@ -313,6 +365,7 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
                           definition.onRowPress(row);
                         } else if (definition.drillDownSubjectOnRowPress && filters.subjectId === null) {
                           setSelectedBucketKey(null);
+                          setSelectedSubjectLabel(row.cells.name || null);
                           setFilters((prev) => ({ ...prev, subjectId: row.id }));
                         }
                       }}
@@ -345,7 +398,7 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
       </ScrollView>
 
       {/* Subject Picker Modal */}
-      {definition.subjects ? (
+      {definition.subjects || definition.searchSubjects ? (
         <Modal visible={showSubjectPicker} transparent animationType="slide">
           <View style={styles.modalOverlay}>
             <View style={styles.modalSheet}>
@@ -355,23 +408,77 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
                   <Text style={styles.exportText}>Close</Text>
                 </TouchableOpacity>
               </View>
-              <ScrollView>
-                {definition.subjects.map((sub) => (
-                  <TouchableOpacity
-                    key={sub.id ?? 'all'}
-                    style={styles.subjectOptionRow}
-                    onPress={() => {
-                      setSelectedBucketKey(null);
-                      setFilters((prev) => ({ ...prev, subjectId: sub.id }));
-                      setShowSubjectPicker(false);
-                    }}
-                  >
-                    <Text style={styles.subjectOptionTitle}>{sub.label}</Text>
-                    {sub.subLabel ? (
-                      <Text style={styles.subjectOptionSub}>{sub.subLabel}</Text>
-                    ) : null}
-                  </TouchableOpacity>
-                ))}
+              {definition.searchSubjects ? (
+                <TextInput
+                  style={styles.searchInput}
+                  value={subjectSearch}
+                  onChangeText={setSubjectSearch}
+                  placeholder="Search by name, phone, or code..."
+                  placeholderTextColor={theme.colors.text.muted}
+                  autoFocus
+                />
+              ) : null}
+              <ScrollView keyboardShouldPersistTaps="handled">
+                {definition.searchSubjects ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.subjectOptionRow}
+                      onPress={() => {
+                        setSelectedBucketKey(null);
+                        setSelectedSubjectLabel(definition.allSubjectLabel || 'All');
+                        setFilters((prev) => ({ ...prev, subjectId: null }));
+                        setShowSubjectPicker(false);
+                      }}
+                    >
+                      <Text style={styles.subjectOptionTitle}>
+                        {definition.allSubjectLabel || 'All'}
+                      </Text>
+                    </TouchableOpacity>
+                    {!subjectSearch.trim() ? (
+                      <Text style={styles.searchHint}>
+                        Type a name, phone, or code to search...
+                      </Text>
+                    ) : searchedSubjects.length === 0 ? (
+                      <Text style={styles.searchHint}>No matching results.</Text>
+                    ) : (
+                      searchedSubjects.map((sub) => (
+                        <TouchableOpacity
+                          key={sub.id ?? 'all'}
+                          style={styles.subjectOptionRow}
+                          onPress={() => {
+                            setSelectedBucketKey(null);
+                            setSelectedSubjectLabel(sub.label);
+                            setFilters((prev) => ({ ...prev, subjectId: sub.id }));
+                            setShowSubjectPicker(false);
+                          }}
+                        >
+                          <Text style={styles.subjectOptionTitle}>{sub.label}</Text>
+                          {sub.subLabel ? (
+                            <Text style={styles.subjectOptionSub}>{sub.subLabel}</Text>
+                          ) : null}
+                        </TouchableOpacity>
+                      ))
+                    )}
+                  </>
+                ) : (
+                  (definition.subjects ?? []).map((sub) => (
+                    <TouchableOpacity
+                      key={sub.id ?? 'all'}
+                      style={styles.subjectOptionRow}
+                      onPress={() => {
+                        setSelectedBucketKey(null);
+                        setSelectedSubjectLabel(sub.label);
+                        setFilters((prev) => ({ ...prev, subjectId: sub.id }));
+                        setShowSubjectPicker(false);
+                      }}
+                    >
+                      <Text style={styles.subjectOptionTitle}>{sub.label}</Text>
+                      {sub.subLabel ? (
+                        <Text style={styles.subjectOptionSub}>{sub.subLabel}</Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  ))
+                )}
               </ScrollView>
             </View>
           </View>
@@ -384,7 +491,7 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.background,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
   },
   topBar: {
@@ -393,8 +500,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: theme.colors.surface.card,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: theme.colors.border.default,
   },
   backBtn: {
     paddingVertical: 4,
@@ -419,7 +527,7 @@ const styles = StyleSheet.create({
   exportText: {
     fontSize: 14,
     fontWeight: '700',
-    color: theme.colors.brand.primary,
+    color: theme.colors.brand.accent,
   },
   scrollContent: {
     padding: 16,
@@ -430,12 +538,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: theme.colors.border.default,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     marginBottom: 10,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: theme.colors.surface.card,
   },
   subjectName: {
     fontSize: 14,
@@ -451,7 +559,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: theme.colors.border.default,
+    backgroundColor: theme.colors.surface.card,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -474,11 +583,15 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     width: '48.5%',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: theme.colors.surface.card,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: theme.colors.border.default,
     borderRadius: 12,
     padding: 10,
+  },
+  kpiCardSelected: {
+    borderColor: theme.colors.brand.accent,
+    backgroundColor: theme.colors.brand.accentLight,
   },
   kpiLabel: {
     fontSize: 11,
@@ -503,8 +616,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   reconOk: {
-    backgroundColor: '#FEF9C3',
-    borderColor: '#FDE047',
+    backgroundColor: theme.colors.brand.amberLight,
+    borderColor: '#F59E0B',
   },
   reconFail: {
     backgroundColor: '#FEE2E2',
@@ -513,7 +626,7 @@ const styles = StyleSheet.create({
   reconText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#713F12',
+    color: theme.colors.brand.amberDark,
   },
   chipsRow: {
     flexDirection: 'row',
@@ -526,12 +639,12 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
+    borderColor: theme.colors.border.default,
+    backgroundColor: theme.colors.surface.card,
   },
   chipActive: {
-    backgroundColor: '#1E293B',
-    borderColor: '#1E293B',
+    backgroundColor: theme.colors.brand.primary,
+    borderColor: theme.colors.brand.primary,
   },
   chipText: {
     fontSize: 12,
@@ -539,23 +652,24 @@ const styles = StyleSheet.create({
     color: theme.colors.text.secondary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: '#FDFBF7',
     fontWeight: '700',
   },
   tableCard: {
     marginTop: 12,
+    backgroundColor: theme.colors.surface.card,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: theme.colors.border.default,
     borderRadius: 12,
     overflow: 'hidden',
   },
   tableHeader: {
     flexDirection: 'row',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: theme.colors.surface.input,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: theme.colors.border.default,
   },
   th: {
     fontSize: 11,
@@ -567,7 +681,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: theme.colors.border.default,
   },
   td: {
     fontSize: 12,
@@ -587,15 +701,32 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: theme.colors.surface.overlay,
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.card,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 16,
-    maxHeight: '75%',
+    maxHeight: '78%',
+  },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.border.default,
+    backgroundColor: theme.colors.surface.input,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: theme.colors.text.primary,
+    marginBottom: 10,
+  },
+  searchHint: {
+    paddingVertical: 14,
+    fontSize: 13,
+    color: theme.colors.text.muted,
+    textAlign: 'center',
   },
   modalHeader: {
     flexDirection: 'row',

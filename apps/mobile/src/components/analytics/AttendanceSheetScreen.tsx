@@ -60,8 +60,12 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
   const isOwner = user?.role === 'OWNER';
 
   const now = useMemo(() => new Date(), []);
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1;
+  const [year, setYear] = useState(nowYear);
+  const [month, setMonth] = useState(nowMonth);
+  const isCurrentMonth = year === nowYear && month === nowMonth;
+  const canGoNext = year < nowYear || (year === nowYear && month < nowMonth);
   const [sheet, setSheet] = useState<AttendanceSheet | null>(null);
   const [loading, setLoading] = useState(true);
   const [showMarkModal, setShowMarkModal] = useState(false);
@@ -161,11 +165,16 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
   const todayStr = istDateStringFromDay(istDay(Date.now()));
   const myToday = sheet?.rows[0]?.days.find((d) => d.dateStr === todayStr);
 
+  const visibleDaysCount = useMemo(() => {
+    if (!sheet) return 0;
+    return isCurrentMonth ? Math.min(sheet.daysInMonth, now.getDate()) : sheet.daysInMonth;
+  }, [sheet, isCurrentMonth, now]);
+
   const presentChartModel = useMemo(() => {
-    if (!sheet) return null;
+    if (!sheet || visibleDaysCount <= 0) return null;
     return buildChartModel({
       unit: 'count',
-      buckets: Array.from({ length: sheet.daysInMonth }, (_, i) => ({
+      buckets: Array.from({ length: visibleDaysCount }, (_, i) => ({
         key: String(i + 1),
         label: String(i + 1),
         fromMs: i,
@@ -176,11 +185,11 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
           id: 'present',
           label: 'Present staff',
           type: 'bar',
-          values: sheet.presentPerDay,
+          values: sheet.presentPerDay.slice(0, visibleDaysCount),
         },
       ],
     });
-  }, [sheet]);
+  }, [sheet, visibleDaysCount]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -222,7 +231,9 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
             {MONTH_NAMES[month - 1]} {year}
           </Text>
           <TouchableOpacity
+            disabled={!canGoNext}
             onPress={() => {
+              if (!canGoNext) return;
               if (month === 12) {
                 setMonth(1);
                 setYear((y) => y + 1);
@@ -230,7 +241,7 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
                 setMonth((m) => m + 1);
               }
             }}
-            style={styles.arrowBtn}
+            style={[styles.arrowBtn, !canGoNext && { opacity: 0.3 }]}
           >
             <Text style={styles.arrowText}>▶</Text>
           </TouchableOpacity>
@@ -288,7 +299,7 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
                 <View>
                   <View style={styles.gridHeaderRow}>
                     <Text style={[styles.nameCol, styles.gridHeaderText]}>Staff</Text>
-                    {Array.from({ length: sheet.daysInMonth }, (_, i) => (
+                    {Array.from({ length: visibleDaysCount }, (_, i) => (
                       <Text key={i + 1} style={styles.dayHeaderCell}>
                         {i + 1}
                       </Text>
@@ -308,7 +319,7 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
                           </Text>
                           <Text style={styles.staffRole}>{row.role === 'STOREMAN' ? 'Store' : 'Sales'}</Text>
                         </View>
-                        {row.days.map((d) => (
+                        {row.days.slice(0, visibleDaysCount).map((d) => (
                           <View
                             key={d.dateStr}
                             style={[
@@ -417,7 +428,7 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.background,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
   },
   topBar: {
@@ -426,12 +437,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: theme.colors.surface.card,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: theme.colors.border.default,
   },
   backText: { fontSize: 15, fontWeight: '700', color: theme.colors.text.primary },
   title: { fontSize: 18, fontWeight: '800', color: theme.colors.text.primary },
-  exportText: { fontSize: 14, fontWeight: '700', color: theme.colors.brand.primary },
+  exportText: { fontSize: 14, fontWeight: '700', color: theme.colors.brand.accent },
   content: { padding: 16, paddingBottom: 120 },
   monthNav: {
     flexDirection: 'row',
@@ -447,9 +459,9 @@ const styles = StyleSheet.create({
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   legendText: { fontSize: 11, color: theme.colors.text.secondary, fontWeight: '600' },
   staffSelfCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: theme.colors.surface.card,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: theme.colors.border.default,
     borderRadius: 12,
     padding: 12,
     marginBottom: 14,
@@ -458,10 +470,10 @@ const styles = StyleSheet.create({
   staffSelfSub: { fontSize: 12, color: theme.colors.text.secondary, marginTop: 4 },
   gridCard: {
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: theme.colors.border.default,
     borderRadius: 12,
     padding: 10,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.card,
   },
   gridHeaderRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   gridHeaderText: { fontSize: 11, fontWeight: '700', color: theme.colors.text.muted },
@@ -485,16 +497,16 @@ const styles = StyleSheet.create({
   hintText: { fontSize: 11, color: theme.colors.text.muted, marginTop: 6 },
   sectionTitle: { fontSize: 14, fontWeight: '800', color: theme.colors.text.primary },
   primaryBtn: {
-    backgroundColor: '#1E293B',
+    backgroundColor: theme.colors.brand.primary,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  primaryBtnText: { color: '#FDFBF7', fontSize: 14, fontWeight: '700' },
   outlineBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.card,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: theme.colors.border.default,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
@@ -502,11 +514,11 @@ const styles = StyleSheet.create({
   outlineBtnText: { color: theme.colors.text.primary, fontSize: 14, fontWeight: '700' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: theme.colors.surface.overlay,
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: theme.colors.surface.card,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 16,

@@ -99,24 +99,16 @@ export class AnalyticsService {
     const alerts: AlertItem[] = [];
     const products = await this.db.products.findAllWithStock();
     const now = Date.now();
-    const { sold28 } = await this.db.analytics.getProductsAnalytics(now - 28 * 86_400_000, now);
-    const soldMap = new Map(sold28.map((s) => [s.product_id, s.qty]));
 
     for (const p of products) {
-      const sold = soldMap.get(p.id) ?? 0;
-      const doc = daysOfCover(p.stock_milli, sold);
-      if (doc !== null && doc <= 3 && p.stock_milli > 0) {
-        alerts.push({
-          id: `stockout-${p.id}`,
-          severity: 'warning',
-          message: `${p.name} runs out in ${doc} ${doc === 1 ? 'day' : 'days'}`,
-          impactPaise: Math.round((sold / 28 / 1000) * p.price_paise * 7),
-        });
-      } else if (p.stock_milli <= p.low_stock_milli) {
+      if (p.stock_milli <= p.low_stock_milli) {
         alerts.push({
           id: `low-${p.id}`,
           severity: p.stock_milli <= 0 ? 'danger' : 'warning',
-          message: `${p.name} is ${p.stock_milli <= 0 ? 'out of stock' : 'at low stock'} (${formatMixedStock(p.stock_milli, p.unit, p.units ?? [])})`,
+          message:
+            p.stock_milli <= 0
+              ? `${p.name} is out of stock (${formatMixedStock(p.stock_milli, p.unit, p.units ?? [])})`
+              : `${p.name} is low on stock (${formatMixedStock(p.stock_milli, p.unit, p.units ?? [])})`,
           impactPaise: p.price_paise * 5,
         });
       }
@@ -187,7 +179,6 @@ export class AnalyticsService {
   }
 
   async buildReportDefinitions(): Promise<Record<string, ReportDefinition>> {
-    const customers = await this.db.customers.findAllWithBalance();
     const suppliers = await this.db.analytics.getSuppliersList();
     const rebuildFn = async () => {
       await this.db.analytics.rebuildAll();
@@ -282,16 +273,17 @@ export class AnalyticsService {
     const customersDef: ReportDefinition = {
       id: 'customers',
       title: 'Customers',
-      subjectLabel: 'Choose Customer',
+      subjectLabel: 'Search Customer',
+      allSubjectLabel: 'All customers',
       drillDownSubjectOnRowPress: true,
-      subjects: [
-        { id: null, label: 'All customers' },
-        ...customers.map((c) => ({
+      searchSubjects: async (query: string) => {
+        const matched = await this.db.customers.findAllWithBalance(query);
+        return matched.slice(0, 30).map((c) => ({
           id: c.id,
           label: c.name,
           subLabel: c.customer_no || c.phone || undefined,
-        })),
-      ],
+        }));
+      },
       onRebuildRollups: rebuildFn,
       onExport: async (_f, data) => exportReportCsv('customers', data.columns, data.rows),
       load: async (f: ReportFilterState) => {
@@ -536,12 +528,16 @@ export class AnalyticsService {
     const suppliersDef: ReportDefinition = {
       id: 'suppliers',
       title: 'Suppliers',
-      subjectLabel: 'Choose Supplier',
+      subjectLabel: 'Search Supplier',
+      allSubjectLabel: 'All suppliers',
       drillDownSubjectOnRowPress: true,
-      subjects: [
-        { id: null, label: 'All suppliers' },
-        ...suppliers.map((s) => ({ id: s.id, label: s.name })),
-      ],
+      searchSubjects: async (query: string) => {
+        const q = query.trim().toLowerCase();
+        return suppliers
+          .filter((s) => s.name.toLowerCase().includes(q))
+          .slice(0, 30)
+          .map((s) => ({ id: s.id, label: s.name }));
+      },
       onRebuildRollups: rebuildFn,
       onExport: async (_f, data) => exportReportCsv('suppliers', data.columns, data.rows),
       load: async (f: ReportFilterState) => {
@@ -727,6 +723,7 @@ export class AnalyticsService {
     const stockHealthDef: ReportDefinition = {
       id: 'stock_health',
       title: 'Stock Health',
+      clickableKpis: true,
       onExport: async (_f, data) => exportReportCsv('stock_health', data.columns, data.rows),
       load: async () => {
         const products = await this.db.products.findAllWithStock();
@@ -744,25 +741,29 @@ export class AnalyticsService {
             targetCoverDays: 14,
             packFactorMilli: primaryPack?.factorMilli ?? 1000,
           });
-          return { p, doc, reord };
+          const keys: string[] = [];
+          if (doc !== null && doc <= 7) keys.push('soon');
+          if (p.stock_milli <= p.low_stock_milli) keys.push('low');
+          if (p.stock_milli > 0 && doc === null) keys.push('dead');
+          return { p, doc, reord, keys };
         });
 
-        const lowCount = evaluated.filter((x) => x.p.stock_milli <= x.p.low_stock_milli).length;
-        const outSoonCount = evaluated.filter((x) => x.doc !== null && x.doc <= 7).length;
-        const deadCount = evaluated.filter((x) => x.p.stock_milli > 0 && x.doc === null).length;
+        const lowCount = evaluated.filter((x) => x.keys.includes('low')).length;
+        const outSoonCount = evaluated.filter((x) => x.keys.includes('soon')).length;
+        const deadCount = evaluated.filter((x) => x.keys.includes('dead')).length;
 
-        const needReorder = evaluated.filter((x) => x.reord > 0 || x.p.stock_milli <= x.p.low_stock_milli);
+        const chartItems = evaluated.filter((x) => x.reord > 0 || x.keys.includes('low'));
 
         return {
           kpis: [
-            { id: 'total', label: 'Total SKUs', valueText: String(products.length) },
-            { id: 'soon', label: 'Runs out <=7d', valueText: String(outSoonCount), tone: 'warning' },
-            { id: 'low', label: 'At/below min', valueText: String(lowCount), tone: 'danger' },
-            { id: 'dead', label: 'No sales (28d)', valueText: String(deadCount) },
+            { id: 'total', label: 'Total SKUs', valueText: String(products.length), subText: 'Tap to show all' },
+            { id: 'soon', label: 'Runs out <=7d', valueText: String(outSoonCount), tone: 'warning', subText: 'Tap to filter' },
+            { id: 'low', label: 'At/below min', valueText: String(lowCount), tone: 'danger', subText: 'Tap to filter' },
+            { id: 'dead', label: 'No sales (28d)', valueText: String(deadCount), subText: 'Tap to filter' },
           ],
           chart: buildChartModel({
             unit: 'count',
-            buckets: needReorder.slice(0, 10).map((x, i) => ({
+            buckets: chartItems.slice(0, 10).map((x, i) => ({
               key: x.p.id,
               label: x.p.name.slice(0, 8),
               fromMs: i,
@@ -772,8 +773,8 @@ export class AnalyticsService {
               {
                 id: 'doc',
                 label: 'Days of cover',
-                type: 'bar',
-                values: needReorder.slice(0, 10).map((x) => x.doc ?? 0),
+                type: 'line',
+                values: chartItems.slice(0, 10).map((x) => x.doc ?? 0),
               },
             ],
           }),
@@ -783,8 +784,9 @@ export class AnalyticsService {
             { key: 'cover', label: 'Cover', align: 'right', flex: 0.6 },
             { key: 'reorder', label: 'Reorder', align: 'right' },
           ],
-          rows: needReorder.map((x) => ({
+          rows: evaluated.map((x) => ({
             id: x.p.id,
+            filterKeys: x.keys,
             cells: {
               name: x.p.name,
               stock: formatMixedStock(x.p.stock_milli, x.p.unit, x.p.units ?? []),
