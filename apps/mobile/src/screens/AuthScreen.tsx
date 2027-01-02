@@ -35,7 +35,8 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
 
   // Staff States
   const [staffUsername, setStaffUsername] = useState('');
-  const [staffPin, setStaffPin] = useState('');
+  const [staffLoginPin, setStaffLoginPin] = useState('');
+  const [staffJoinPin, setStaffJoinPin] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [staffDisplayName, setStaffDisplayName] = useState('');
 
@@ -48,7 +49,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
 
     if (mode === 'staff_login') {
       const u = staffUsername.trim().toLowerCase();
-      const p = staffPin.trim();
+      const p = staffLoginPin.trim();
       if (!u) {
         setErrorMessage('Please enter your staff username');
         return;
@@ -74,7 +75,7 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
     if (mode === 'staff_join') {
       const code = inviteCode.trim().toUpperCase();
       const name = staffDisplayName.trim();
-      const p = staffPin.trim();
+      const p = staffJoinPin.trim();
 
       if (code.length < 8) {
         setErrorMessage('Please enter the 8-character invite code');
@@ -281,13 +282,13 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Choose 6-Digit PIN</Text>
+                  <Text style={styles.label}>Choose Your 6-Digit PIN</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="••••••"
                     placeholderTextColor={theme.colors.text.muted}
-                    value={staffPin}
-                    onChangeText={setStaffPin}
+                    value={staffJoinPin}
+                    onChangeText={setStaffJoinPin}
                     keyboardType="number-pad"
                     maxLength={6}
                     secureTextEntry
@@ -314,18 +315,21 @@ export function AuthScreen({ initialMode = 'owner_login', onSuccess }: AuthScree
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>6-Digit PIN</Text>
+                  <Text style={styles.label}>Your 6-Digit PIN</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="••••••"
                     placeholderTextColor={theme.colors.text.muted}
-                    value={staffPin}
-                    onChangeText={setStaffPin}
+                    value={staffLoginPin}
+                    onChangeText={setStaffLoginPin}
                     keyboardType="number-pad"
                     maxLength={6}
                     secureTextEntry
                     editable={!loading}
                   />
+                  <Text style={{ fontSize: 12, color: theme.colors.text.muted, marginTop: 4 }}>
+                    Enter the 6-digit PIN you set when joining (or the temporary PIN if the owner reset it).
+                  </Text>
                 </View>
               </>
             )}

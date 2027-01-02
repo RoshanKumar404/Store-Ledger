@@ -26,6 +26,7 @@ import {
   resetStaffPin,
   deleteStaff,
   getAuditLog,
+  changeStaffPin,
 } from '../../api/auth.api';
 import type { StaffMember } from '@kirana/shared';
 import type { StockRequestRow } from '../../db/repositories/interfaces/stock-request.interface';
@@ -80,6 +81,10 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const [loadingMoreAudit, setLoadingMoreAudit] = useState<boolean>(false);
   const [auditCursor, setAuditCursor] = useState<string | number | undefined>(undefined);
   const [auditHasMore, setAuditHasMore] = useState<boolean>(false);
+  const [showChangePinModal, setShowChangePinModal] = useState<boolean>(false);
+  const [currentPinInput, setCurrentPinInput] = useState<string>('');
+  const [newPinInput, setNewPinInput] = useState<string>('');
+  const [isChangingPin, setIsChangingPin] = useState<boolean>(false);
 
   const [editingStaffMember, setEditingStaffMember] = useState<StaffMember | null>(null);
   const [editingPerms, setEditingPerms] = useState<Record<string, any>>({});
@@ -550,6 +555,25 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                 </View>
               ) : null}
 
+              {/* Staff Self-Service PIN Change */}
+              {user?.role !== 'OWNER' ? (
+                <View style={styles.sectionCard}>
+                  <Text style={styles.sectionLabel}>ACCOUNT SECURITY</Text>
+                  <TouchableOpacity
+                    style={[styles.createInviteBtn, { backgroundColor: theme.colors.surface.input, borderColor: theme.colors.border.default }]}
+                    onPress={() => {
+                      setCurrentPinInput('');
+                      setNewPinInput('');
+                      setShowChangePinModal(true);
+                    }}
+                  >
+                    <Text style={[styles.createInviteBtnText, { color: theme.colors.text.primary }]}>
+                      Change My 6-Digit PIN
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
               {/* Outbox Sync Status Banner */}
               <View style={styles.sectionCard}>
                 <Text style={styles.sectionLabel}>OUTBOX INTEGRITY</Text>
@@ -785,21 +809,107 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
             <ScrollView contentContainerStyle={{ padding: 16 }}>
               {auditEntries.map((entry, idx) => {
                 const rawAt = entry.at ?? entry.created_at;
-                const actor = entry.actorId ?? entry.user_id;
+                const actorId = entry.actorId ?? entry.user_id ?? entry.actor_id;
+                const metaObj =
+                  typeof entry.meta === 'string'
+                    ? (() => {
+                        try {
+                          return JSON.parse(entry.meta);
+                        } catch {
+                          return {};
+                        }
+                      })()
+                    : entry.meta || {};
+                const resolveActor = (): string => {
+                  if (!actorId) return 'Owner';
+                  if (actorId === user?.id) return user?.name || 'You';
+                  const found = staffList.find((s) => s.id === actorId);
+                  return found?.name || found?.username || 'Staff member';
+                };
+                const resolveTarget = (id?: string): string => {
+                  if (!id) return 'a staff member';
+                  const found = staffList.find((s) => s.id === id);
+                  return found?.name || found?.username || 'a staff member';
+                };
+                const actorName = resolveActor();
+                const targetName = resolveTarget(entry.entityId ?? entry.entity_id);
+
+                let headline = entry.action;
+                let sentence = '';
+                switch (entry.action) {
+                  case 'STAFF_JOIN': {
+                    const roleLabel = metaObj.role === 'STOREMAN' ? 'Storeman' : 'Salesman';
+                    headline = 'Staff Joined';
+                    sentence = `${metaObj.username || actorName} joined the shop as ${roleLabel}.`;
+                    break;
+                  }
+                  case 'STAFF_INVITE_CREATE': {
+                    const roleLabel = metaObj.role === 'STOREMAN' ? 'Storeman' : 'Salesman';
+                    headline = 'Invite Code Created';
+                    sentence = `${actorName} created an invite code for a new ${roleLabel}.`;
+                    break;
+                  }
+                  case 'STAFF_UPDATE': {
+                    headline = 'Staff Updated';
+                    sentence = `${actorName} updated permissions or details for ${metaObj.name || targetName}.`;
+                    break;
+                  }
+                  case 'STAFF_RESET_PIN': {
+                    headline = 'Staff PIN Reset';
+                    sentence = `${actorName} generated a temporary login PIN for ${targetName}.`;
+                    break;
+                  }
+                  case 'STAFF_CHANGE_PIN': {
+                    headline = 'PIN Changed';
+                    sentence = `${actorName} updated their personal login PIN.`;
+                    break;
+                  }
+                  case 'STAFF_DEACTIVATE': {
+                    headline = 'Staff Deactivated';
+                    sentence = `${actorName} disabled login access for ${targetName}.`;
+                    break;
+                  }
+                  case 'STAFF_REACTIVATE': {
+                    headline = 'Staff Reactivated';
+                    sentence = `${actorName} restored login access for ${targetName}.`;
+                    break;
+                  }
+                  case 'STAFF_DELETE': {
+                    headline = 'Staff Removed';
+                    sentence = `${actorName} removed ${targetName} from the shop.`;
+                    break;
+                  }
+                  case 'SHOP_PROFILE_UPDATE': {
+                    const fields = Array.isArray(metaObj.fields) ? metaObj.fields.join(', ') : 'shop details';
+                    headline = 'Shop Profile Updated';
+                    sentence = `${actorName} updated ${fields}.`;
+                    break;
+                  }
+                  case 'EXPORT': {
+                    const ds = metaObj.dataset ? String(metaObj.dataset).toLowerCase().replace(/_/g, ' ') : 'records';
+                    const count = metaObj.rowCount !== undefined ? ` (${metaObj.rowCount} rows)` : '';
+                    headline = 'Data Exported';
+                    sentence = `${actorName} exported ${ds}${count}.`;
+                    break;
+                  }
+                  default: {
+                    headline = String(entry.action || 'Activity')
+                      .toLowerCase()
+                      .replace(/_/g, ' ')
+                      .replace(/\b\w/g, (c) => c.toUpperCase());
+                    sentence = `${actorName} performed ${headline.toLowerCase()}.`;
+                  }
+                }
+
                 return (
                   <View key={entry.id || idx} style={styles.auditCard}>
                     <View style={styles.auditCardHeader}>
-                      <Text style={styles.auditAction}>{entry.action}</Text>
+                      <Text style={styles.auditAction}>{headline}</Text>
                       <Text style={styles.auditTime}>
                         {rawAt ? new Date(rawAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
                       </Text>
                     </View>
-                    <Text style={styles.auditUser}>By: {actor ? String(actor).slice(0, 8) : 'Owner'}</Text>
-                    {entry.meta ? (
-                      <Text style={styles.auditMeta} numberOfLines={2}>
-                        {typeof entry.meta === 'string' ? entry.meta : JSON.stringify(entry.meta)}
-                      </Text>
-                    ) : null}
+                    <Text style={styles.auditUser}>{sentence}</Text>
                   </View>
                 );
               })}
@@ -816,6 +926,92 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
               ) : null}
             </ScrollView>
           )}
+        </View>
+      </Modal>
+
+      {/* Staff Change PIN Modal */}
+      <Modal visible={showChangePinModal} transparent animationType="fade">
+        <View style={styles.modalOverlayInner}>
+          <View style={styles.inviteModalCard}>
+            <Text style={styles.modalSubheading}>Change My 6-Digit PIN</Text>
+            <Text style={styles.codeHint}>
+              Enter your current PIN (or temporary PIN from owner) and choose a new 6-digit PIN.
+            </Text>
+            <TextInput
+              style={{
+                borderWidth: 1,
+                borderColor: theme.colors.border.default,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                fontSize: 15,
+                color: theme.colors.text.primary,
+                backgroundColor: theme.colors.surface.input,
+                marginTop: 10,
+              }}
+              value={currentPinInput}
+              onChangeText={setCurrentPinInput}
+              placeholder="Current 6-digit PIN"
+              keyboardType="number-pad"
+              maxLength={6}
+              secureTextEntry
+            />
+            <TextInput
+              style={{
+                borderWidth: 1,
+                borderColor: theme.colors.border.default,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                fontSize: 15,
+                color: theme.colors.text.primary,
+                backgroundColor: theme.colors.surface.input,
+                marginTop: 10,
+              }}
+              value={newPinInput}
+              onChangeText={setNewPinInput}
+              placeholder="New 6-digit PIN"
+              keyboardType="number-pad"
+              maxLength={6}
+              secureTextEntry
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[styles.closeBtn, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }]}
+                onPress={() => setShowChangePinModal(false)}
+                disabled={isChangingPin}
+              >
+                <Text style={styles.closeBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.createInviteBtn, { flex: 1 }]}
+                disabled={isChangingPin}
+                onPress={async () => {
+                  if (!/^\d{6}$/.test(currentPinInput.trim()) || !/^\d{6}$/.test(newPinInput.trim())) {
+                    Alert.alert('Invalid PIN', 'Both current and new PIN must be exactly 6 digits.');
+                    return;
+                  }
+                  setIsChangingPin(true);
+                  try {
+                    await changeStaffPin({
+                      currentPin: currentPinInput.trim(),
+                      newPin: newPinInput.trim(),
+                    });
+                    setShowChangePinModal(false);
+                    Alert.alert('PIN Updated', 'Use your new 6-digit PIN next time you log in.');
+                  } catch (err: any) {
+                    Alert.alert('Error', err?.message || 'Could not update PIN.');
+                  } finally {
+                    setIsChangingPin(false);
+                  }
+                }}
+              >
+                <Text style={styles.createInviteBtnText}>
+                  {isChangingPin ? 'Saving...' : 'Save PIN'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
 

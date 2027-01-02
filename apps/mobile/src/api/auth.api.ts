@@ -770,3 +770,21 @@ export async function getAuditLog(
     hasMore: Boolean(data.hasMore),
   };
 }
+
+/**
+ * Allows an authenticated staff member to change their 6-digit login PIN.
+ */
+export async function changeStaffPin(params: {
+  currentPin: string;
+  newPin: string;
+}): Promise<void> {
+  const baseUrl = resolveServerUrl();
+  const res = await authenticatedFetch(`${baseUrl}/auth/change-pin`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res, 'Failed to change PIN.');
+  }
+}

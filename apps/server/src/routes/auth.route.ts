@@ -7,6 +7,7 @@ import {
   JoinShopRequestSchema,
   StaffJoinRequestSchema,
   StaffLoginRequestSchema,
+  ChangePinRequestSchema,
   RefreshTokenRequestSchema,
   DeleteAccountRequestSchema,
   ROLE_DEFAULT_PERMISSIONS,
@@ -762,6 +763,60 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         active: user.active,
         version: 1,
       });
+    },
+  );
+
+  /**
+   * POST /auth/change-pin
+   * Allows an authenticated staff user to replace their current/temporary 6-digit PIN.
+   */
+  app.post(
+    '/auth/change-pin',
+    {
+      preHandler: [authenticate],
+    },
+    async (request, reply) => {
+      const authUser = request.user!;
+      if (authUser.role === 'OWNER') {
+        throw new ForbiddenError('Owners use email and password authentication');
+      }
+
+      const parseResult = ChangePinRequestSchema.safeParse(request.body);
+      if (!parseResult.success) {
+        throw new ValidationError(parseResult.error.issues.map((i: any) => i.message).join(', '));
+      }
+
+      const { currentPin, newPin } = parseResult.data;
+
+      const userRes = await query<{ password_hash: string }>(
+        'SELECT password_hash FROM app_user WHERE id = $1 AND shop_id = $2 AND deleted_at IS NULL',
+        [authUser.id, authUser.shopId],
+      );
+      const row = userRes.rows[0];
+      if (!row) {
+        throw new UnauthorizedError('User not found');
+      }
+
+      const valid = await verifyPassword(row.password_hash, currentPin);
+      if (!valid) {
+        throw new UnauthorizedError('Current PIN is incorrect');
+      }
+
+      const newHash = await hashPassword(newPin);
+      await withTransaction(async (client) => {
+        await client.query('UPDATE app_user SET password_hash = $1 WHERE id = $2 AND shop_id = $3', [
+          newHash,
+          authUser.id,
+          authUser.shopId,
+        ]);
+        await client.query(
+          `INSERT INTO audit_log (shop_id, actor_id, action, entity, entity_id, meta)
+           VALUES ($1, $2, 'STAFF_CHANGE_PIN', 'app_user', $2, '{}'::jsonb)`,
+          [authUser.shopId, authUser.id],
+        );
+      });
+
+      return reply.code(200).send({ ok: true });
     },
   );
 };

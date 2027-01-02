@@ -147,6 +147,15 @@ export const StaffLoginRequestSchema = z
 
 export type StaffLoginRequest = z.infer<typeof StaffLoginRequestSchema>;
 
+export const ChangePinRequestSchema = z
+  .object({
+    currentPin: z.string().regex(/^\d{6}$/, 'Current PIN must be exactly 6 digits'),
+    newPin: z.string().regex(/^\d{6}$/, 'New PIN must be exactly 6 digits'),
+  })
+  .strict();
+
+export type ChangePinRequest = z.infer<typeof ChangePinRequestSchema>;
+
 export const MeDocumentSchema = z
   .object({
     id: z.string().uuid(),

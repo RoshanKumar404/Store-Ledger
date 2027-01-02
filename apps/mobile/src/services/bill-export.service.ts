@@ -110,7 +110,27 @@ export async function shareBillPdf(bill: BillRenderData, profile: BillProfileDat
   const { uri } = await Print.printToFileAsync({ html });
   const canShare = await Sharing.isAvailableAsync();
   if (canShare) {
-    await Sharing.shareAsync(uri, {
+    const cleanBillNo = bill.billNo.replace(/[^a-zA-Z0-9_-]/g, '');
+    const cleanCustomer = bill.customerName
+      ? bill.customerName
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 32)
+      : '';
+    const fileName = cleanCustomer
+      ? `${cleanCustomer}_${cleanBillNo || 'Bill'}.pdf`
+      : `Bill_${cleanBillNo || Date.now()}.pdf`;
+    let shareUri = uri;
+    if (FileSystem.cacheDirectory) {
+      const targetUri = `${FileSystem.cacheDirectory}${fileName}`;
+      await FileSystem.copyAsync({ from: uri, to: targetUri }).catch(() => {});
+      const info = await FileSystem.getInfoAsync(targetUri).catch(() => null);
+      if (info?.exists) {
+        shareUri = targetUri;
+      }
+    }
+    await Sharing.shareAsync(shareUri, {
       mimeType: 'application/pdf',
       dialogTitle: `Share Bill ${bill.billNo}`,
       UTI: 'com.adobe.pdf',
