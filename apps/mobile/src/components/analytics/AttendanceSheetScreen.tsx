@@ -39,12 +39,12 @@ const MONTH_NAMES = [
 ];
 
 const CODE_COLORS: Record<string, string> = {
-  P: '#15803D',
-  H: '#D97706',
-  A: '#DC2626',
-  L: '#2563EB',
-  O: '#94A3B8',
-  '-': '#E2E8F0',
+  P: theme.colors.status.positive,
+  H: theme.colors.brand.amber,
+  A: theme.colors.status.outOfStock,
+  L: theme.colors.brand.accent,
+  O: theme.colors.text.muted,
+  '-': theme.colors.surface.input,
 };
 
 const MARK_OPTIONS: Array<{ status: AttendanceStatus; label: string; code: string }> = [
@@ -64,7 +64,13 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
   const nowMonth = now.getMonth() + 1;
   const [year, setYear] = useState(nowYear);
   const [month, setMonth] = useState(nowMonth);
+  const [minYearMonth, setMinYearMonth] = useState<{ year: number; month: number }>({
+    year: nowYear,
+    month: nowMonth,
+  });
   const isCurrentMonth = year === nowYear && month === nowMonth;
+  const canGoPrev =
+    year > minYearMonth.year || (year === minYearMonth.year && month > minYearMonth.month);
   const canGoNext = year < nowYear || (year === nowYear && month < nowMonth);
   const [sheet, setSheet] = useState<AttendanceSheet | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,6 +81,12 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
     setLoading(true);
     try {
       const db = await getDatabase();
+      const earliestMs = (await db.sales.getEarliestActivityAt()) ?? Date.now();
+      const earliestIst = new Date(earliestMs + 19_800_000);
+      setMinYearMonth({
+        year: earliestIst.getUTCFullYear(),
+        month: earliestIst.getUTCMonth() + 1,
+      });
       const staff = isOwner
         ? await db.analytics.getStaffDirectory()
         : [{ id: user?.id || 'staff', name: user?.name || 'Me', role: user?.role || 'SALESMAN' }];
@@ -215,7 +227,9 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
         {/* Month Nav */}
         <View style={styles.monthNav}>
           <TouchableOpacity
+            disabled={!canGoPrev}
             onPress={() => {
+              if (!canGoPrev) return;
               if (month === 1) {
                 setMonth(12);
                 setYear((y) => y - 1);
@@ -223,7 +237,7 @@ export function AttendanceSheetScreen({ onBack }: AttendanceSheetScreenProps) {
                 setMonth((m) => m - 1);
               }
             }}
-            style={styles.arrowBtn}
+            style={[styles.arrowBtn, !canGoPrev && { opacity: 0.3 }]}
           >
             <Text style={styles.arrowText}>◀</Text>
           </TouchableOpacity>

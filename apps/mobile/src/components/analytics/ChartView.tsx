@@ -182,7 +182,7 @@ export const ChartView = React.memo(function ChartView({
                                   top: cp.y,
                                   width: 5,
                                   height: fillH,
-                                  backgroundColor: 'rgba(194, 65, 12, 0.11)',
+                                  backgroundColor: theme.colors.surface.chartFill,
                                 }}
                               />
                             );
@@ -326,11 +326,11 @@ const styles = StyleSheet.create({
   tooltipTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#FDFBF7',
+    color: theme.colors.text.inverse,
   },
   tooltipVal: {
     fontSize: 11,
-    color: '#EFE9DF',
+    color: theme.colors.surface.input,
   },
   chartCard: {
     backgroundColor: theme.colors.surface.card,

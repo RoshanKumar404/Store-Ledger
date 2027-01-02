@@ -10,50 +10,53 @@ import {
   Platform,
   StatusBar,
   BackHandler,
-  Modal,
-  TextInput,
 } from 'react-native';
 import { getIstDayStart, getIstDayEnd } from '@kirana/shared';
 import { getDatabase } from '../db';
 import { AnalyticsService, type AlertItem } from '../services/analytics.service';
 import { ReportScreen, type ReportDefinition } from '../components/analytics/ReportScreen';
 import { AttendanceSheetScreen } from '../components/analytics/AttendanceSheetScreen';
+import { DateRangeCalendarModal } from '../components/analytics/DateRangeCalendarModal';
 import { theme } from '../theme/tokens';
 
 type PresetId = 'today' | '7d' | 'month' | 'last_month' | 'custom';
 
 const REPORT_CARDS = [
-  { id: 'overview', badge: '₹', color: '#15803D', title: 'Overview', sub: 'Sales, profit, expenses' },
-  { id: 'customers', badge: 'C', color: '#2563EB', title: 'Customers', sub: 'Bought, paid, udhaar' },
-  { id: 'udhaar', badge: 'U', color: '#D97706', title: 'Udhaar', sub: 'Aging and collections' },
-  { id: 'suppliers', badge: 'S', color: '#9333EA', title: 'Suppliers', sub: 'Purchased, paid, rest' },
-  { id: 'products', badge: 'P', color: '#DC2626', title: 'Products', sub: 'Top, slow, ABC' },
-  { id: 'stock_health', badge: 'K', color: '#0D9488', title: 'Stock health', sub: 'Reorder, days of cover' },
-  { id: 'attendance', badge: 'A', color: '#1E293B', title: 'Attendance', sub: 'Monthly staff sheet' },
-  { id: 'alerts', badge: '!', color: '#B91C1C', title: 'Alerts', sub: 'All issues' },
+  { id: 'overview', badge: '₹', color: theme.colors.status.positive, title: 'Overview', sub: 'Sales, profit, expenses' },
+  { id: 'customers', badge: 'C', color: theme.colors.brand.primary, title: 'Customers', sub: 'Bought, paid, udhaar' },
+  { id: 'udhaar', badge: 'U', color: theme.colors.brand.amber, title: 'Udhaar', sub: 'Aging and collections' },
+  { id: 'suppliers', badge: 'S', color: theme.colors.brand.accentDark, title: 'Suppliers', sub: 'Purchased, paid, rest' },
+  { id: 'products', badge: 'P', color: theme.colors.brand.accent, title: 'Products', sub: 'Top, slow, ABC' },
+  { id: 'stock_health', badge: 'K', color: theme.colors.brand.amberDark, title: 'Stock health', sub: 'Reorder, days of cover' },
+  { id: 'attendance', badge: 'A', color: theme.colors.brand.primaryDark, title: 'Attendance', sub: 'Monthly staff sheet' },
+  { id: 'alerts', badge: '!', color: theme.colors.status.outOfStock, title: 'Alerts', sub: 'All issues' },
 ] as const;
 
-function computePresetRange(preset: PresetId): { fromMs: number; toMs: number } {
+function computePresetRange(preset: PresetId, minDateMs: number): { fromMs: number; toMs: number } {
   const now = Date.now();
   const todayEnd = getIstDayEnd(now);
+  const minStart = getIstDayStart(minDateMs);
+
   if (preset === 'today') {
-    return { fromMs: getIstDayStart(now), toMs: todayEnd };
+    return { fromMs: Math.max(minStart, getIstDayStart(now)), toMs: todayEnd };
   }
   if (preset === '7d') {
-    return { fromMs: getIstDayStart(now - 6 * 86_400_000), toMs: todayEnd };
+    return { fromMs: Math.max(minStart, getIstDayStart(now - 6 * 86_400_000)), toMs: todayEnd };
   }
   const d = new Date();
   if (preset === 'month') {
     const start = Date.UTC(d.getFullYear(), d.getMonth(), 1, 0, 0, 0) - 19_800_000;
-    return { fromMs: start, toMs: todayEnd };
+    return { fromMs: Math.max(minStart, start), toMs: todayEnd };
   }
   // last_month
   const prevMonth = d.getMonth() === 0 ? 11 : d.getMonth() - 1;
   const prevYear = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
   const daysInPrev = new Date(prevYear, prevMonth + 1, 0).getDate();
+  const prevStart = Date.UTC(prevYear, prevMonth, 1, 0, 0, 0) - 19_800_000;
+  const prevEnd = Date.UTC(prevYear, prevMonth, daysInPrev, 23, 59, 59, 999) - 19_800_000;
   return {
-    fromMs: Date.UTC(prevYear, prevMonth, 1, 0, 0, 0) - 19_800_000,
-    toMs: Date.UTC(prevYear, prevMonth, daysInPrev, 23, 59, 59, 999) - 19_800_000,
+    fromMs: Math.max(minStart, prevStart),
+    toMs: Math.max(Math.max(minStart, prevStart), prevEnd),
   };
 }
 
@@ -64,26 +67,22 @@ function fmtRs(paise: number): string {
 
 export function AnalyticsHubScreen() {
   const [preset, setPreset] = useState<PresetId>('month');
-  const [customFromStr, setCustomFromStr] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-  });
-  const [customToStr, setCustomToStr] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
+  const [minDateMs, setMinDateMs] = useState<number>(() => Date.now());
+  const [customRange, setCustomRange] = useState<{ fromMs: number; toMs: number } | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
 
   const range = useMemo(() => {
-    if (preset === 'custom') {
-      const fMs = Date.parse(`${customFromStr}T00:00:00+05:30`);
-      const tMs = Date.parse(`${customToStr}T23:59:59+05:30`);
-      if (!Number.isNaN(fMs) && !Number.isNaN(tMs) && fMs <= tMs) {
-        return { fromMs: fMs, toMs: tMs };
-      }
+    if (preset === 'custom' && customRange) {
+      return customRange;
     }
-    return computePresetRange(preset === 'custom' ? 'month' : preset);
-  }, [preset, customFromStr, customToStr]);
+    return computePresetRange(preset === 'custom' ? 'month' : preset, minDateMs);
+  }, [preset, customRange, minDateMs]);
+
+  const hasLastMonthData = useMemo(() => {
+    const d = new Date();
+    const curMonthStart = Date.UTC(d.getFullYear(), d.getMonth(), 1, 0, 0, 0) - 19_800_000;
+    return minDateMs < curMonthStart;
+  }, [minDateMs]);
 
   const [loading, setLoading] = useState(true);
   const [headline, setHeadline] = useState<{
@@ -103,9 +102,15 @@ export function AnalyticsHubScreen() {
     setLoading(true);
     try {
       const db = await getDatabase();
+      const earliest = (await db.sales.getEarliestActivityAt()) ?? Date.now();
+      setMinDateMs(earliest);
+      const effectiveRange =
+        preset === 'custom' && customRange
+          ? customRange
+          : computePresetRange(preset === 'custom' ? 'month' : preset, earliest);
       const svc = new AnalyticsService(db);
       const [summary, reportDefs] = await Promise.all([
-        svc.getHubSummary(range.fromMs, range.toMs),
+        svc.getHubSummary(effectiveRange.fromMs, effectiveRange.toMs),
         svc.buildReportDefinitions(),
       ]);
       setHeadline(summary);
@@ -113,7 +118,7 @@ export function AnalyticsHubScreen() {
     } finally {
       setLoading(false);
     }
-  }, [range.fromMs, range.toMs]);
+  }, [preset, customRange]);
 
   useEffect(() => {
     loadHub();
@@ -169,15 +174,13 @@ export function AnalyticsHubScreen() {
 
         {/* Preset Chips */}
         <View style={styles.presetRow}>
-          {(
-            [
-              { id: 'today', label: 'Today' },
-              { id: '7d', label: '7 days' },
-              { id: 'month', label: 'This month' },
-              { id: 'last_month', label: 'Last month' },
-              { id: 'custom', label: 'Custom' },
-            ] as const
-          ).map((p) => {
+          {([
+            { id: 'today', label: 'Today' },
+            { id: '7d', label: '7 days' },
+            { id: 'month', label: 'This month' },
+            ...(hasLastMonthData ? [{ id: 'last_month' as const, label: 'Last month' }] : []),
+            { id: 'custom', label: 'Custom' },
+          ] as Array<{ id: PresetId; label: string }>).map((p) => {
             const active = preset === p.id;
             return (
               <TouchableOpacity
@@ -213,7 +216,7 @@ export function AnalyticsHubScreen() {
                   {covPct > 0 ? `Profit (${covPct}% cost)` : 'Profit'}
                 </Text>
                 <Text
-                  style={[styles.kpiValue, { color: covPct > 0 ? '#15803D' : theme.colors.text.muted }]}
+                  style={[styles.kpiValue, { color: covPct > 0 ? theme.colors.status.positive : theme.colors.text.muted }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
@@ -224,7 +227,7 @@ export function AnalyticsHubScreen() {
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiLabel}>Udhaar outstanding</Text>
                 <Text
-                  style={[styles.kpiValue, { color: '#D97706' }]}
+                  style={[styles.kpiValue, { color: theme.colors.brand.amber }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
@@ -235,7 +238,7 @@ export function AnalyticsHubScreen() {
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiLabel}>Supplier payable</Text>
                 <Text
-                  style={[styles.kpiValue, { color: '#DC2626' }]}
+                  style={[styles.kpiValue, { color: theme.colors.status.outOfStock }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
@@ -306,45 +309,17 @@ export function AnalyticsHubScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Custom Date Range Modal */}
-      <Modal visible={showCustomModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Custom Date Range</Text>
-            <Text style={styles.modalLabel}>From (YYYY-MM-DD)</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={customFromStr}
-              onChangeText={setCustomFromStr}
-              placeholder="2027-01-01"
-            />
-            <Text style={styles.modalLabel}>To (YYYY-MM-DD)</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={customToStr}
-              onChangeText={setCustomToStr}
-              placeholder="2027-01-02"
-            />
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-              <TouchableOpacity
-                style={[styles.modalBtn, { backgroundColor: '#F1F5F9' }]}
-                onPress={() => setShowCustomModal(false)}
-              >
-                <Text style={{ fontWeight: '700', color: theme.colors.text.primary }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, { backgroundColor: '#1E293B' }]}
-                onPress={() => {
-                  setPreset('custom');
-                  setShowCustomModal(false);
-                }}
-              >
-                <Text style={{ fontWeight: '700', color: '#FFFFFF' }}>Apply</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <DateRangeCalendarModal
+        visible={showCustomModal}
+        minDateMs={minDateMs}
+        initialFromMs={range.fromMs}
+        initialToMs={range.toMs}
+        onClose={() => setShowCustomModal(false)}
+        onApply={(fromMs, toMs) => {
+          setCustomRange({ fromMs, toMs });
+          setPreset('custom');
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -441,7 +416,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     marginBottom: 6,
   },
-  alertDanger: { backgroundColor: '#FEE2E2' },
+  alertDanger: { backgroundColor: theme.colors.status.dangerLight },
   alertWarning: { backgroundColor: theme.colors.brand.amberLight },
   alertText: { fontSize: 12, fontWeight: '700', color: theme.colors.text.primary },
   reportGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -455,14 +430,14 @@ const styles = StyleSheet.create({
   },
   reportCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   reportBadge: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  reportBadgeText: { color: '#FDFBF7', fontSize: 12, fontWeight: '800' },
+  reportBadgeText: { color: theme.colors.text.inverse, fontSize: 12, fontWeight: '800' },
   countPill: {
-    backgroundColor: '#B91C1C',
+    backgroundColor: theme.colors.status.outOfStock,
     borderRadius: 999,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  countPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  countPillText: { color: theme.colors.text.inverse, fontSize: 10, fontWeight: '800' },
   reportTitle: { fontSize: 14, fontWeight: '800', color: theme.colors.text.primary },
   reportSub: { fontSize: 11, color: theme.colors.text.muted, marginTop: 2 },
   extraRow: {

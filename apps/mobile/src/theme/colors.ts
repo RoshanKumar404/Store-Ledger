@@ -39,6 +39,9 @@ export const colors = {
     inStock: '#EA580C',
     lowStock: '#B45309',
     outOfStock: '#DC2626',
+    positive: '#15803D',
+    positiveLight: '#DCFCE7',
+    dangerLight: '#FEE2E2',
   },
 
   // Surfaces & Backgrounds (Warm Paper Ramp)
@@ -49,6 +52,7 @@ export const colors = {
     cardWarm: '#FDFBF7',
     cardElevated: '#FFFFFF',
     input: '#EFE9DF', // Raised warm surface
+    chartFill: 'rgba(194, 65, 12, 0.11)',
     border: 'rgba(31, 27, 22, 0.08)',
     borderLight: 'rgba(31, 27, 22, 0.05)',
     divider: 'rgba(31, 27, 22, 0.08)',

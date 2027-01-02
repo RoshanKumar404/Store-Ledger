@@ -37,6 +37,10 @@ export function SalesMonthlyGraph({
 
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth);
+  const [minYearMonth, setMinYearMonth] = useState<{ year: number; month: number }>({
+    year: currentYear,
+    month: currentMonth,
+  });
   const [analytics, setAnalytics] = useState<MonthlySalesAnalytics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<MonthDayPoint | null>(null);
@@ -46,6 +50,12 @@ export function SalesMonthlyGraph({
     setLoading(true);
     try {
       const db = await getDatabase();
+      const earliestMs = (await db.sales.getEarliestActivityAt()) ?? Date.now();
+      const earliestIst = new Date(earliestMs + 19_800_000);
+      setMinYearMonth({
+        year: earliestIst.getUTCFullYear(),
+        month: earliestIst.getUTCMonth() + 1,
+      });
       const service = new TodayService(db);
       const data = await service.getMonthlySalesAnalytics(selectedYear, selectedMonth);
       setAnalytics(data);
@@ -69,7 +79,12 @@ export function SalesMonthlyGraph({
     loadAnalytics();
   }, [loadAnalytics, onRefreshTrigger]);
 
+  const canGoPrev =
+    selectedYear > minYearMonth.year ||
+    (selectedYear === minYearMonth.year && selectedMonth > minYearMonth.month);
+
   const handlePrevMonth = () => {
+    if (!canGoPrev) return;
     if (selectedMonth === 1) {
       setSelectedMonth(12);
       setSelectedYear((y) => y - 1);
@@ -105,11 +120,12 @@ export function SalesMonthlyGraph({
 
         <View style={styles.navControls}>
           <TouchableOpacity
-            style={styles.navArrowBtn}
+            style={[styles.navArrowBtn, !canGoPrev && styles.navArrowBtnDisabled]}
             onPress={handlePrevMonth}
+            disabled={!canGoPrev}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.navArrowText}>‹</Text>
+            <Text style={[styles.navArrowText, !canGoPrev && styles.navArrowTextDisabled]}>‹</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -142,6 +158,10 @@ export function SalesMonthlyGraph({
             {MONTH_NAMES.map((name, idx) => {
               const mNum = idx + 1;
               const isFuture = selectedYear === currentYear && mNum > currentMonth;
+              const isBeforeJoin =
+                selectedYear < minYearMonth.year ||
+                (selectedYear === minYearMonth.year && mNum < minYearMonth.month);
+              const isDisabled = isFuture || isBeforeJoin;
               const isSelected = selectedMonth === mNum;
 
               return (
@@ -150,9 +170,9 @@ export function SalesMonthlyGraph({
                   style={[
                     styles.monthChip,
                     isSelected && styles.monthChipActive,
-                    isFuture && styles.monthChipDisabled,
+                    isDisabled && styles.monthChipDisabled,
                   ]}
-                  disabled={isFuture}
+                  disabled={isDisabled}
                   onPress={() => {
                     setSelectedMonth(mNum);
                     setShowMonthPicker(false);
@@ -162,7 +182,7 @@ export function SalesMonthlyGraph({
                     style={[
                       styles.monthChipText,
                       isSelected && styles.monthChipTextActive,
-                      isFuture && styles.monthChipTextDisabled,
+                      isDisabled && styles.monthChipTextDisabled,
                     ]}
                   >
                     {name.substring(0, 3)}

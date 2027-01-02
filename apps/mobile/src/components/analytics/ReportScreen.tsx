@@ -241,9 +241,9 @@ export function ReportScreen({ definition, initialFilters, onBack }: ReportScree
                 const isSelectedKpi = Boolean(definition.clickableKpis && selectedKpiId === k.id);
                 const valColor =
                   k.tone === 'positive'
-                    ? '#15803D'
+                    ? theme.colors.status.positive
                     : k.tone === 'danger'
-                      ? '#DC2626'
+                      ? theme.colors.status.outOfStock
                       : k.tone === 'warning'
                         ? theme.colors.brand.amberDark
                         : theme.colors.text.primary;
@@ -617,11 +617,11 @@ const styles = StyleSheet.create({
   },
   reconOk: {
     backgroundColor: theme.colors.brand.amberLight,
-    borderColor: '#F59E0B',
+    borderColor: theme.colors.brand.amber,
   },
   reconFail: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FCA5A5',
+    backgroundColor: theme.colors.status.dangerLight,
+    borderColor: theme.colors.status.outOfStock,
   },
   reconText: {
     fontSize: 12,
@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text.secondary,
   },
   chipTextActive: {
-    color: '#FDFBF7',
+    color: theme.colors.text.inverse,
     fontWeight: '700',
   },
   tableCard: {
