@@ -61,7 +61,7 @@ export class SyncStateRepository implements ISyncStateRepository {
       .catch(() => []);
     let maxBill = 0;
     for (const row of sales) {
-      const numStr = row.bill_no.slice(prefix.length);
+      const numStr = row.bill_no.split('-').pop() ?? '';
       if (/^[0-9]+$/.test(numStr)) {
         const n = parseInt(numStr, 10);
         if (n > maxBill) maxBill = n;

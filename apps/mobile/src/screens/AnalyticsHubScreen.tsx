@@ -28,6 +28,7 @@ const REPORT_CARDS = [
   { id: 'suppliers', badge: 'S', color: theme.colors.brand.accentDark, title: 'Suppliers', sub: 'Purchased, paid, rest' },
   { id: 'products', badge: 'P', color: theme.colors.brand.accent, title: 'Products', sub: 'Top, slow, ABC' },
   { id: 'stock_health', badge: 'K', color: theme.colors.brand.amberDark, title: 'Stock health', sub: 'Reorder, days of cover' },
+  { id: 'staff_performance', badge: 'M', color: theme.colors.brand.accent, title: 'Salesmen', sub: 'Sales per salesman' },
   { id: 'attendance', badge: 'A', color: theme.colors.brand.primaryDark, title: 'Attendance', sub: 'Monthly staff sheet' },
   { id: 'alerts', badge: '!', color: theme.colors.status.outOfStock, title: 'Alerts', sub: 'All issues' },
 ] as const;

@@ -129,6 +129,7 @@ export interface ISaleRepository {
   getDailySalesBetween(startMs: number, endMs: number, ownerId?: string): Promise<DailySalesDataPoint[]>;
   getEarliestActivityAt(): Promise<number | null>;
   queryBillsPage(filter: BillsPageFilter): Promise<BillsListRow[]>;
+  getDistinctBillSellers(excludeUserId: string): Promise<Array<{ id: string; name: string }>>;
   getCustomerPurchaseSummary(customerId: string, createdBy?: string): Promise<CustomerPurchaseSummary>;
   getCustomerTopProducts(customerId: string, limit?: number): Promise<CustomerTopProductRow[]>;
 }

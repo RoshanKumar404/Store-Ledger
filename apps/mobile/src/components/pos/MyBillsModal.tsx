@@ -179,7 +179,8 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
   const [hasMore, setHasMore] = useState(false);
 
   const [search, setSearch] = useState('');
-  const [billTab, setBillTab] = useState<'OWNER' | 'SALESMAN'>('OWNER');
+  const [billTab, setBillTab] = useState<string>('OWNER');
+  const [salesmanTabs, setSalesmanTabs] = useState<Array<{ id: string; name: string }>>([]);
   const [paymentFilter, setPaymentFilter] = useState<'CASH' | 'UPI' | 'CREDIT' | undefined>();
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'CANCELLED' | 'UNVERIFIED' | undefined>();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
@@ -200,8 +201,14 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
           search,
           payment: paymentFilter,
           status: statusFilter,
-          createdBy: !canVerifySales || billTab === 'OWNER' ? user.id : undefined,
-          excludeCreatedBy: canVerifySales && billTab === 'SALESMAN' ? user.id : undefined,
+          createdBy:
+            !canVerifySales || billTab === 'OWNER'
+              ? user.id
+              : billTab !== 'ALL_SALESMEN'
+                ? billTab
+                : undefined,
+          excludeCreatedBy:
+            canVerifySales && billTab === 'ALL_SALESMEN' ? user.id : undefined,
           includeFlagCount: canVerifySales,
           dateFromMs: dayFilter?.startMs,
           dateToMs: dayFilter?.endMs,
@@ -223,11 +230,17 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
 
   useEffect(() => {
     if (!visible) return;
+    if (canVerifySales && user?.id) {
+      getDatabase()
+        .then((db) => db.sales.getDistinctBillSellers(user.id))
+        .then(setSalesmanTabs)
+        .catch(() => {});
+    }
     const t = setTimeout(() => {
       fetchPage(null, false);
     }, 150);
     return () => clearTimeout(t);
-  }, [visible, fetchPage]);
+  }, [visible, fetchPage, canVerifySales, user?.id]);
 
   const handleLoadMore = useCallback(() => {
     if (loading || loadingMore || !hasMore || bills.length === 0) return;
@@ -331,7 +344,11 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
         </View>
 
         {canVerifySales ? (
-          <View style={styles.billTabsRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[styles.billTabsRow, { paddingRight: 16 }]}
+          >
             <TouchableOpacity
               style={[styles.billTabBtn, billTab === 'OWNER' && styles.billTabBtnActive]}
               onPress={() => setBillTab('OWNER')}
@@ -341,14 +358,28 @@ export function MyBillsModal({ visible, onClose, dayFilter }: MyBillsModalProps)
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.billTabBtn, billTab === 'SALESMAN' && styles.billTabBtnActive]}
-              onPress={() => setBillTab('SALESMAN')}
+              style={[styles.billTabBtn, billTab === 'ALL_SALESMEN' && styles.billTabBtnActive]}
+              onPress={() => setBillTab('ALL_SALESMEN')}
             >
-              <Text style={[styles.billTabText, billTab === 'SALESMAN' && styles.billTabTextActive]}>
-                Salesman Bills
+              <Text style={[styles.billTabText, billTab === 'ALL_SALESMEN' && styles.billTabTextActive]}>
+                All Salesmen
               </Text>
             </TouchableOpacity>
-          </View>
+            {salesmanTabs.map((sm) => {
+              const active = billTab === sm.id;
+              return (
+                <TouchableOpacity
+                  key={sm.id}
+                  style={[styles.billTabBtn, active && styles.billTabBtnActive]}
+                  onPress={() => setBillTab(sm.id)}
+                >
+                  <Text style={[styles.billTabText, active && styles.billTabTextActive]} numberOfLines={1}>
+                    {sm.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         ) : null}
 
         <View style={styles.filterSection}>

@@ -123,10 +123,28 @@ export class SaleRepository implements ISaleRepository {
         `SELECT value FROM sync_state WHERE key = 'device_code';`,
       );
       const deviceCode = dcRow?.value && /^D[0-9]{1,2}$/.test(dcRow.value) ? dcRow.value : 'D1';
+      let actorTag = 'OWN';
+      if (createdBy && createdBy !== 'owner') {
+        const udRow = await tx
+          .getFirstAsync<{ name: string | null; display_name: string | null; role: string }>(
+            `SELECT name, display_name, role FROM user_directory WHERE id = ?;`,
+            [createdBy],
+          )
+          .catch(() => null);
+        if (udRow?.role === 'OWNER') {
+          actorTag = 'OWN';
+        } else {
+          const rawLabel = (udRow?.display_name || udRow?.name || createdBy).toUpperCase().replace(/[^A-Z0-9]/g, '');
+          actorTag = rawLabel.slice(0, 6) || 'STF';
+          if (actorTag.length < 2) actorTag = `${actorTag}S`;
+        }
+      }
+      const seqKey = `bill_seq:${actorTag}`;
       const seqRow = await tx.getFirstAsync<{ value: string }>(
-        `SELECT value FROM sync_state WHERE key = 'bill_seq';`,
+        `SELECT value FROM sync_state WHERE key = ?;`,
+        [seqKey],
       );
-      const prefix = `${deviceCode}-`;
+      const prefix = `${deviceCode}-${actorTag}-`;
       const existingBills = await tx.getAllAsync<{ bill_no: string }>(
         `SELECT bill_no FROM sale WHERE bill_no LIKE ?;`,
         [`${prefix}%`],
@@ -140,11 +158,11 @@ export class SaleRepository implements ISaleRepository {
         }
       }
       const nextSeq = Math.max(parseInt(seqRow?.value ?? '0', 10) || 0, maxExistingSeq) + 1;
-      allocatedBillNo = `${deviceCode}-${String(nextSeq).padStart(6, '0')}`;
+      allocatedBillNo = `${prefix}${String(nextSeq).padStart(6, '0')}`;
       await tx.runAsync(
-        `INSERT INTO sync_state (key, value) VALUES ('bill_seq', ?)
+        `INSERT INTO sync_state (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
-        [String(nextSeq)],
+        [seqKey, String(nextSeq)],
       );
       outboxPayload.sale.bill_no = allocatedBillNo;
 
@@ -412,6 +430,30 @@ export class SaleRepository implements ISaleRepository {
        );`,
     );
     return row?.earliest_ms ?? null;
+  }
+
+  async getDistinctBillSellers(excludeUserId: string): Promise<Array<{ id: string; name: string }>> {
+    const rows = await this.driver
+      .getAllAsync<{ id: string; name: string }>(
+        `SELECT DISTINCT s.created_by AS id,
+                COALESCE(ud.display_name, ud.name, 'Salesman ' || substr(s.created_by, 1, 4)) AS name
+         FROM sale s
+         LEFT JOIN user_directory ud ON ud.id = s.created_by
+         WHERE s.created_by != ? AND s.created_by != 'owner'
+         UNION
+         SELECT id, COALESCE(display_name, name, 'Salesman') AS name
+         FROM user_directory
+         WHERE id != ? AND role = 'SALESMAN' AND active = 1
+         ORDER BY name ASC;`,
+        [excludeUserId, excludeUserId],
+      )
+      .catch(() => []);
+    const seen = new Set<string>();
+    return rows.filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    });
   }
 
   /**

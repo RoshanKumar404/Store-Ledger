@@ -27,7 +27,7 @@ export const REJECT_REASON = {
   CUSTOMER_NO_TAKEN: 'CUSTOMER_NO_TAKEN',
 } as const;
 
-export const BILL_NO_REGEX = /^D[0-9]{1,2}-[0-9]{6,9}$/;
+export const BILL_NO_REGEX = /^D[0-9]{1,2}-(?:[A-Z0-9]{2,8}-)?[0-9]{6,9}$/;
 export const CUSTOMER_NO_REGEX = /^D[0-9]{1,2}-C[0-9]{4,9}$/;
 export const GSTIN_REGEX = /^[0-9A-Z]{15}$/;
 
