@@ -302,10 +302,7 @@ export function serializeEntityRow(
     case 'sale_flag':
     case 'sale_item_cost':
     case 'product_cost':
-    case 'supplier':
-    case 'purchase':
-    case 'purchase_item':
-    case 'supplier_payment':
+      return null;
     case 'ledger_entry':
     case 'audit_log':
     default:

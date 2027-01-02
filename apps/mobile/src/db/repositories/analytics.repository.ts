@@ -621,8 +621,9 @@ export class AnalyticsRepository {
           purchased_at: number;
           total_paise: number;
           invoice_no: string | null;
+          bill_image_uri: string | null;
         }>(
-          `SELECT id, purchased_at, total_paise, invoice_no
+          `SELECT id, purchased_at, total_paise, invoice_no, bill_image_uri
            FROM purchase
            WHERE supplier_id = ? AND purchased_at >= ? AND purchased_at <= ?
            ORDER BY purchased_at DESC LIMIT 100;`,

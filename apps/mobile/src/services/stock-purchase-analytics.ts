@@ -1,17 +1,10 @@
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
-import {
-  OP_TYPES,
-  PurchaseCreatePayloadSchema,
-  SupplierCreatePayloadSchema,
-  SupplierPaymentPayloadSchema,
-  calculateMovingAverageCost,
-  type SupplierPaymentMethod,
-} from '@kirana/shared';
+import { calculateMovingAverageCost } from '@kirana/shared';
 import { AppDatabase } from '../db/database';
-import { generateUuid } from '../db/utils/id-generator';
 import { ProductService } from './product.service';
+import { recordLocalSupplierPurchase } from './supplier-purchase.service';
 
 export interface RecordPurchaseDetailsInput {
   productId: string;
@@ -19,13 +12,16 @@ export interface RecordPurchaseDetailsInput {
   baseQtyMilli: number;
   qtyDisplay: string;
   purchaseTotalPaise?: number;
+  amountPaidPaise?: number;
+  paymentMethod?: 'CASH' | 'UPI' | 'BANK' | null;
+  invoiceNo?: string | null;
+  costAlreadyAdded?: boolean;
   supplierId?: string | null;
   supplierName?: string;
   billImageUri?: string | null;
+  stockMovementId?: string | null;
   newSellingPricePaise?: number;
   currentSellingPricePaise?: number;
-  paidAmountPaise?: number;
-  paymentMethod?: SupplierPaymentMethod;
   notePrefix?: string;
 }
 
@@ -89,10 +85,9 @@ async function persistImageUri(sourceUri: string): Promise<string> {
 }
 
 /**
- * Records owner-only purchase cost, supplier, bill image, and optional selling-price update
- * after a stock-in or approved stock request, and marks analytics rollups dirty.
+ * Records an owner-entered stock purchase after its stock movement has been recorded.
  */
-export async function recordPurchaseDetailsForStockIn(
+export async function recordOwnerStockPurchase(
   db: AppDatabase,
   input: RecordPurchaseDetailsInput,
 ): Promise<void> {
@@ -120,156 +115,70 @@ export async function recordPurchaseDetailsForStockIn(
   }
 
   const amountPaise = input.purchaseTotalPaise ?? 0;
-
-  // 2. Save owner-only stock_purchase entry (supports bill photo even if cost is 0 by storing >= 1 or skipping CHECK > 0)
-  if (amountPaise > 0) {
-    await db.stockPurchases.create({
-      name: input.productName,
-      quantity: input.qtyDisplay,
-      amount_paise: amountPaise,
-      image_uri: input.billImageUri ?? null,
-      note: trimmedSupplier
-        ? `${input.notePrefix ?? 'Stock-In'} · From ${trimmedSupplier}`
-        : (input.notePrefix ?? 'Stock-In'),
-      created_at: now,
-    });
+  const amountPaidPaise = input.amountPaidPaise ?? 0;
+  if (amountPaise <= 0 && (hasBill || hasSupplier || amountPaidPaise > 0)) {
+    throw new Error('Enter the purchase total to save supplier, payment, invoice, or bill details');
+  }
+  if (amountPaidPaise < 0 || amountPaidPaise > amountPaise) {
+    throw new Error('Amount paid must be between ₹0 and the purchase total');
+  }
+  if (amountPaidPaise > 0 && !input.paymentMethod) {
+    throw new Error('Choose a payment method for the amount paid');
   }
 
-  // 3. Update moving-average product_cost locally for profit & margin analytics
-  if (amountPaise > 0 && input.baseQtyMilli > 0) {
+  if (amountPaise <= 0 || input.baseQtyMilli <= 0) return;
+
+  if (hasSupplier) {
+    await db.withExclusiveTransaction((txDb) => recordLocalSupplierPurchase(txDb, {
+      productId: input.productId,
+      productName: input.productName,
+      quantityMilli: input.baseQtyMilli,
+      quantityLabel: input.qtyDisplay,
+      totalPaise: amountPaise,
+      supplierId: input.supplierId,
+      supplierName: trimmedSupplier,
+      invoiceNo: input.invoiceNo,
+      billImageUri: input.billImageUri,
+      stockMovementId: input.stockMovementId,
+      paidNowPaise: amountPaidPaise,
+      paymentMethod: input.paymentMethod,
+      at: now,
+      costAlreadyAdded: input.costAlreadyAdded,
+      enqueuePurchaseSync: true,
+      note: `${input.notePrefix ?? 'Stock-In'} · From ${trimmedSupplier || 'Supplier'}`,
+    }));
+    return;
+  }
+
+  // Keep historical cost-only entries usable when no supplier was recorded.
+  await db.stockPurchases.create({
+    name: input.productName,
+    quantity: input.qtyDisplay,
+    amount_paise: amountPaise,
+    image_uri: input.billImageUri ?? null,
+    stock_movement_id: input.stockMovementId ?? null,
+    note: input.notePrefix ?? 'Stock-In',
+    created_at: now,
+  });
+  if (!input.costAlreadyAdded) {
     const unitCostPaise = Math.round((amountPaise * 1000) / input.baseQtyMilli);
-    const existingCost = await db.driver
-      .getFirstAsync<{ avg_cost_paise: number }>(
-        `SELECT avg_cost_paise FROM product_cost WHERE product_id = ?;`,
-        [input.productId],
-      )
-      .catch(() => null);
-    const currentStock = await db.stock.getCurrentStockMilli(input.productId).catch(() => input.baseQtyMilli);
-    const stockBefore = Math.max(0, currentStock - input.baseQtyMilli);
-    const newAvgCost = calculateMovingAverageCost(
-      stockBefore,
+    const existingCost = await db.driver.getFirstAsync<{ avg_cost_paise: number }>(
+      `SELECT avg_cost_paise FROM product_cost WHERE product_id = ?;`,
+      [input.productId],
+    );
+    const currentStock = await db.stock.getCurrentStockMilli(input.productId);
+    const newAverage = calculateMovingAverageCost(
+      Math.max(0, currentStock - input.baseQtyMilli),
       existingCost?.avg_cost_paise ?? 0,
       input.baseQtyMilli,
       unitCostPaise,
     );
-
-    await db.driver
-      .runAsync(
-        `INSERT INTO product_cost (product_id, last_cost_paise, avg_cost_paise, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(product_id) DO UPDATE SET
-           last_cost_paise = excluded.last_cost_paise,
-           avg_cost_paise = excluded.avg_cost_paise,
-           updated_at = excluded.updated_at;`,
-        [input.productId, unitCostPaise, newAvgCost, now],
-      )
-      .catch(() => {});
+    await db.driver.runAsync(
+      `INSERT INTO product_cost (product_id, avg_cost_paise, updated_at)
+       VALUES (?, ?, ?) ON CONFLICT(product_id) DO UPDATE SET
+         avg_cost_paise = excluded.avg_cost_paise, updated_at = excluded.updated_at;`,
+      [input.productId, newAverage, now],
+    );
   }
-
-  // 4. Map to supplier + purchase + purchase_item for Supplier Analytics
-  if (hasSupplier) {
-    let resolvedSupplierId = input.supplierId ?? null;
-    if (!resolvedSupplierId && trimmedSupplier) {
-      const existingSup = await db.driver
-        .getFirstAsync<{ id: string }>(
-          `SELECT id FROM supplier WHERE LOWER(name) = LOWER(?) AND deleted_at IS NULL;`,
-          [trimmedSupplier],
-        )
-        .catch(() => null);
-      if (existingSup) {
-        resolvedSupplierId = existingSup.id;
-      } else {
-        resolvedSupplierId = generateUuid();
-        const supPayload = SupplierCreatePayloadSchema.parse({
-          id: resolvedSupplierId,
-          name: trimmedSupplier,
-          phone: null,
-        });
-        await db.driver.runAsync(
-          `INSERT INTO supplier (id, name, phone, address, balance_paise, created_at, deleted_at)
-           VALUES (?, ?, NULL, NULL, 0, ?, NULL);`,
-          [supPayload.id, supPayload.name, now],
-        );
-        await db.outbox.enqueue({
-          op_id: generateUuid(),
-          type: OP_TYPES.SUPPLIER_CREATE,
-          payload: supPayload,
-        });
-      }
-    }
-
-    if (resolvedSupplierId && amountPaise > 0 && input.baseQtyMilli > 0) {
-      const purchaseId = generateUuid();
-      const purchaseItemId = generateUuid();
-      const unitCostPaise = Math.round((amountPaise * 1000) / input.baseQtyMilli);
-
-      const purchasePayload = PurchaseCreatePayloadSchema.parse({
-        id: purchaseId,
-        supplier_id: resolvedSupplierId,
-        total_paise: amountPaise,
-        bought_at: now,
-        skip_stock_movement: true,
-        items: [
-          {
-            id: purchaseItemId,
-            product_id: input.productId,
-            qty_milli: input.baseQtyMilli,
-            unit_cost_paise: unitCostPaise,
-          },
-        ],
-      });
-
-      await db.driver
-        .runAsync(
-          `INSERT INTO purchase (id, supplier_id, total_paise, invoice_no, purchased_at)
-           VALUES (?, ?, ?, NULL, ?);`,
-          [purchaseId, resolvedSupplierId, amountPaise, now],
-        )
-        .catch(() => {});
-      await db.driver
-        .runAsync(
-          `INSERT INTO purchase_item (id, purchase_id, product_id, qty_milli, unit_cost_paise, line_total_paise)
-           VALUES (?, ?, ?, ?, ?, ?);`,
-          [purchaseItemId, purchaseId, input.productId, input.baseQtyMilli, unitCostPaise, amountPaise],
-        )
-        .catch(() => {});
-      await db.outbox.enqueue({
-        op_id: generateUuid(),
-        type: OP_TYPES.PURCHASE_CREATE,
-        payload: purchasePayload,
-      });
-
-      const paidPaise = Math.min(
-        amountPaise,
-        Math.max(0, input.paidAmountPaise ?? amountPaise),
-      );
-      if (paidPaise > 0) {
-        const paymentId = generateUuid();
-        const method: SupplierPaymentMethod = input.paymentMethod ?? 'CASH';
-        const payPayload = SupplierPaymentPayloadSchema.parse({
-          id: paymentId,
-          supplier_id: resolvedSupplierId,
-          purchase_id: purchaseId,
-          amount_paise: paidPaise,
-          method,
-          paid_at: now,
-        });
-        await db.driver
-          .runAsync(
-            `INSERT INTO supplier_payment (id, supplier_id, amount_paise, payment_mode, paid_at, note)
-             VALUES (?, ?, ?, ?, ?, ?);`,
-            [paymentId, resolvedSupplierId, paidPaise, method, now, input.notePrefix ?? 'Stock-In'],
-          )
-          .catch(() => {});
-        await db.outbox.enqueue({
-          op_id: generateUuid(),
-          type: OP_TYPES.SUPPLIER_PAYMENT,
-          payload: payPayload,
-        });
-      }
-    }
-  }
-
-  // 5. Mark analytics rollups dirty for today
-  await db.analytics.markDirtyForTimestamp(['SUPPLIER', 'PRODUCT', 'SALES'], now).catch(() => {});
+  await db.analytics.markDirtyForTimestamp(['PRODUCT', 'SALES'], now);
 }

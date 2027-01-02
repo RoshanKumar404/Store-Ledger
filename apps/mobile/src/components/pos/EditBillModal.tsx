@@ -17,6 +17,7 @@ import {
   calculateLineTotal,
   calculateSaleTotal,
   formatMoney,
+  toBaseMilli,
 } from '@kirana/shared';
 import { theme } from '../../theme/tokens';
 import { getDatabase } from '../../db';
@@ -38,6 +39,9 @@ interface EditableItem {
   productId: string;
   name: string;
   unit: string;
+  baseUnit: string;
+  unitId: string | null;
+  unitFactorMilli: number;
   qtyText: string;
   priceText: string;
 }
@@ -110,7 +114,10 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
               key: `${item.id}_${idx}`,
               productId: item.product_id,
               name: prod?.name || 'Item',
-              unit: prod?.unit || 'pcs',
+              unit: item.unit_name || prod?.unit || 'pcs',
+              baseUnit: prod?.unit || 'pcs',
+              unitId: item.unit_id ?? null,
+              unitFactorMilli: item.unit_factor_milli ?? 1000,
               qtyText: String(Number((item.qty_milli / 1000).toFixed(3))),
               priceText: String(Number((item.unit_price_paise / 100).toFixed(2))),
             };
@@ -167,7 +174,8 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
       prev.map((it) => {
         if (it.key !== key) return it;
         const current = Number(it.qtyText) || 0;
-        const next = Math.max(0.25, Number((current + delta).toFixed(3)));
+        const step = ['pc', 'pkt', 'box', 'bottle'].includes(it.baseUnit) ? 1 : 0.25;
+        const next = Math.max(step, Number((current + Math.sign(delta) * step).toFixed(3)));
         return { ...it, qtyText: String(next) };
       }),
     );
@@ -197,6 +205,9 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
           productId: prod.id,
           name: prod.name,
           unit: prod.unit,
+          baseUnit: prod.unit,
+          unitId: null,
+          unitFactorMilli: 1000,
           qtyText: '1',
           priceText: String(Number((prod.price_paise / 100).toFixed(2))),
         },
@@ -209,14 +220,34 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
   const handleSave = async () => {
     if (!saleId || saving) return;
 
-    const preparedItems = items.map((it) => ({
-      productId: it.productId,
-      qtyMilli: parseMilli(it.qtyText),
-      unitPricePaise: parsePaise(it.priceText),
-      name: it.name,
-    }));
+    const preparedItems = items.map((it) => {
+      const qtyMilli = parseMilli(it.qtyText);
+      let baseQtyMilli = 0;
+      try {
+        baseQtyMilli = toBaseMilli(qtyMilli, it.unitFactorMilli);
+      } catch {
+        baseQtyMilli = 0;
+      }
+      return {
+        productId: it.productId,
+        qtyMilli,
+        unitPricePaise: parsePaise(it.priceText),
+        unitId: it.unitId,
+        unitName: it.unit,
+        unitFactorMilli: it.unitFactorMilli,
+        baseQtyMilli,
+        baseUnit: it.baseUnit,
+        name: it.name,
+      };
+    });
 
-    const invalid = preparedItems.find((it) => it.qtyMilli <= 0 || it.unitPricePaise <= 0);
+    const invalid = preparedItems.find(
+      (it) =>
+        it.qtyMilli <= 0 ||
+        it.baseQtyMilli <= 0 ||
+        it.unitPricePaise <= 0 ||
+        (['pc', 'pkt', 'box', 'bottle'].includes(it.baseUnit) && it.baseQtyMilli % 1000 !== 0),
+    );
     if (invalid) {
       Alert.alert('Invalid Item', `Please enter valid quantity and price for ${invalid.name}.`);
       return;
@@ -234,10 +265,14 @@ export function EditBillModal({ visible, saleId, onClose, onSaved }: EditBillMod
         saleId,
         customerId,
         payment,
-        items: preparedItems.map(({ productId, qtyMilli, unitPricePaise }) => ({
+        items: preparedItems.map(({ productId, qtyMilli, unitPricePaise, unitId, unitName, unitFactorMilli, baseQtyMilli }) => ({
           productId,
           qtyMilli,
           unitPricePaise,
+          unitId,
+          unitName,
+          unitFactorMilli,
+          baseQtyMilli,
         })),
         editedBy: user?.id || 'owner',
       });

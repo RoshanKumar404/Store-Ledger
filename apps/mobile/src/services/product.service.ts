@@ -25,7 +25,6 @@ export interface CreateProductInput {
 
 export interface UpdateProductFields {
   name?: string;
-  unit?: string;
   price_paise?: number;
   low_stock_milli?: number;
   barcode?: string | null;
@@ -70,6 +69,12 @@ export class ProductService {
       low_stock_milli: input.low_stock_milli ?? 0,
       barcode: input.barcode?.trim() || null,
     });
+    if (
+      ['pc', 'pkt', 'box', 'bottle'].includes(payload.unit) &&
+      (input.initial_stock_milli ?? 0) % 1000 !== 0
+    ) {
+      throw new Error(`Opening stock must be a whole ${payload.unit} count.`);
+    }
 
     // 2. Commit local table and outbox queue atomically in an exclusive transaction
     await this.db.withExclusiveTransaction(async (txDb) => {
@@ -159,7 +164,6 @@ export class ProductService {
 
     const hasFieldPatch =
       fields.name !== undefined ||
-      fields.unit !== undefined ||
       fields.price_paise !== undefined ||
       fields.low_stock_milli !== undefined ||
       fields.barcode !== undefined;
@@ -176,7 +180,6 @@ export class ProductService {
     if (hasFieldPatch) {
       validatedFields = ProductPatchFieldsSchema.parse({
         ...(fields.name !== undefined ? { name: fields.name.trim() } : {}),
-        ...(fields.unit !== undefined ? { unit: fields.unit } : {}),
         ...(fields.price_paise !== undefined ? { price_paise: fields.price_paise } : {}),
         ...(fields.low_stock_milli !== undefined ? { low_stock_milli: fields.low_stock_milli } : {}),
         ...(fields.barcode !== undefined ? { barcode: fields.barcode?.trim() || null } : {}),
@@ -198,6 +201,13 @@ export class ProductService {
       const existing = await txDb.products.findById(id);
       if (!existing) {
         throw new Error(`Product ${id} not found`);
+      }
+      if (
+        hasStockAdd &&
+        ['pc', 'pkt', 'box', 'bottle'].includes(existing.unit) &&
+        fields.add_stock_milli! % 1000 !== 0
+      ) {
+        throw new Error(`Stock must be a whole ${existing.unit} count.`);
       }
 
       if (hasFieldPatch && patchPayload && validatedFields) {

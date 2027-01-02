@@ -19,7 +19,7 @@ import { ProductService } from '../../services/product.service';
 import {
   listActiveSuppliers,
   pickAndPersistBillImage,
-  recordPurchaseDetailsForStockIn,
+  recordOwnerStockPurchase,
 } from '../../services/stock-purchase-analytics';
 import {
   isCountableUnit,
@@ -347,7 +347,7 @@ export function ProductFormModal({
           const totalCostPaise =
             costPerUnitPaise > 0 ? Math.round((costPerUnitPaise * initialStockMilli) / 1000) : undefined;
           const qtyDisplay = `${Number((initialStockMilli / 1000).toFixed(3))} ${finalUnit}`;
-          await recordPurchaseDetailsForStockIn(db, {
+          await recordOwnerStockPurchase(db, {
             productId: targetProductId,
             productName: trimmedName,
             baseQtyMilli: initialStockMilli,
@@ -892,6 +892,41 @@ export function ProductFormModal({
                 <Text style={[styles.inputLabel, { marginTop: 14 }]}>
                   From Seller / Supplier (Optional)
                 </Text>
+                {suppliers.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
+                  >
+                    {suppliers.map((sup) => {
+                      const active = selectedSupplierId === sup.id;
+                      return (
+                        <TouchableOpacity
+                          key={sup.id}
+                          style={[styles.unitChip, active && styles.unitChipSelected]}
+                          onPress={() => {
+                            if (active) {
+                              setSelectedSupplierId(null);
+                              setSupplierName('');
+                            } else {
+                              setSelectedSupplierId(sup.id);
+                              setSupplierName(sup.name);
+                            }
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.unitChipText,
+                              active && styles.unitChipTextSelected,
+                            ]}
+                          >
+                            {sup.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
                 <TextInput
                   style={styles.input}
                   value={supplierName}
@@ -899,51 +934,10 @@ export function ProductFormModal({
                     setSupplierName(txt);
                     setSelectedSupplierId(null);
                   }}
-                  placeholder="Search or type seller / supplier name"
+                  placeholder="Type seller / supplier name"
                   placeholderTextColor={theme.colors.text.muted}
                   editable={!isSubmitting}
                 />
-                {suppliers.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6, paddingTop: 6 }}
-                  >
-                    {suppliers
-                      .filter(
-                        (sup) =>
-                          !supplierName.trim() ||
-                          sup.name.toLowerCase().includes(supplierName.trim().toLowerCase()),
-                      )
-                      .map((sup) => {
-                        const active = selectedSupplierId === sup.id;
-                        return (
-                          <TouchableOpacity
-                            key={sup.id}
-                            style={[styles.unitChip, active && styles.unitChipSelected]}
-                            onPress={() => {
-                              if (active) {
-                                setSelectedSupplierId(null);
-                                setSupplierName('');
-                              } else {
-                                setSelectedSupplierId(sup.id);
-                                setSupplierName(sup.name);
-                              }
-                            }}
-                          >
-                            <Text
-                              style={[
-                                styles.unitChipText,
-                                active && styles.unitChipTextSelected,
-                              ]}
-                            >
-                              {sup.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                  </ScrollView>
-                ) : null}
 
                 <Text style={[styles.inputLabel, { marginTop: 14 }]}>
                   Batch Purchase Bill Image (Optional)

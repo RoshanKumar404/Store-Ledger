@@ -45,6 +45,7 @@ export interface DecideStockRequestInput {
   movementId?: string;
   reviewNote?: string | null;
   reviewedAt?: number;
+  approvedDeltaMilli?: number;
 }
 
 export interface IStockRequestRepository {

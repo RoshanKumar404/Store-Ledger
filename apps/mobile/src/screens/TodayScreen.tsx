@@ -42,6 +42,7 @@ import type { ProductWithStock } from '../db/repositories/interfaces/product.int
 import type { PurchasedItemDetail } from '../db/repositories/interfaces/stock-purchase.interface';
 
 interface TodayScreenProps {
+  refreshToken?: number;
   onOpenSell?: () => void;
   onOpenCatalog?: () => void;
   onOpenCustomers?: () => void;
@@ -49,6 +50,7 @@ interface TodayScreenProps {
 }
 
 export function TodayScreen({
+  refreshToken,
   onOpenSell,
   onOpenCatalog,
   onOpenCustomers,
@@ -189,7 +191,7 @@ export function TodayScreen({
       loadSummary();
     });
     return unsub;
-  }, [loadSummary]);
+  }, [loadSummary, refreshToken]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);

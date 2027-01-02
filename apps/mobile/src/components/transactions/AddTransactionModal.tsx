@@ -21,6 +21,9 @@ import type {
   ExpenseRecord,
 } from '../../db/repositories/interfaces/expense.interface';
 import type { StockPurchaseRecord } from '../../db/repositories/interfaces/stock-purchase.interface';
+import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
+import { StockService } from '../../services/stock.service';
+import { recordOwnerStockPurchase, pickAndPersistBillImage, listActiveSuppliers } from '../../services/stock-purchase-analytics';
 
 interface AddTransactionModalProps {
   visible: boolean;
@@ -58,12 +61,18 @@ export function AddTransactionModal({
   const [stockName, setStockName] = useState('');
   const [stockQuantity, setStockQuantity] = useState('');
   const [stockAmount, setStockAmount] = useState('');
+  const [stockPaidNow, setStockPaidNow] = useState('');
+  const [stockPaymentMode, setStockPaymentMode] = useState<'CASH' | 'UPI' | 'BANK'>('CASH');
+  const [stockInvoiceNo, setStockInvoiceNo] = useState('');
   const [stockImageUri, setStockImageUri] = useState('');
   const [stockNote, setStockNote] = useState('');
+  const [stockProducts, setStockProducts] = useState<ProductWithStock[]>([]);
+  const [stockProductSearch, setStockProductSearch] = useState('');
+  const [selectedStockProduct, setSelectedStockProduct] = useState<ProductWithStock | null>(null);
+  const [stockSuppliers, setStockSuppliers] = useState<Array<{ id: string; name: string }>>([]);
 
   // Edit Tracking
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
-  const [editingStockId, setEditingStockId] = useState<string | null>(null);
 
   // Recent History
   const [recentExpenses, setRecentExpenses] = useState<ExpenseRecord[]>([]);
@@ -77,6 +86,12 @@ export function AddTransactionModal({
       let purchases: StockPurchaseRecord[] = [];
       if (isOwner) {
         purchases = await db.stockPurchases.list({ limit: 10 }).catch(() => []);
+        const [products, suppliers] = await Promise.all([
+          db.products.findAllWithStock(),
+          listActiveSuppliers(db),
+        ]);
+        setStockProducts(products);
+        setStockSuppliers(suppliers);
       }
       setRecentExpenses(expenses);
       setRecentStockPurchases(purchases);
@@ -101,12 +116,16 @@ export function AddTransactionModal({
   };
 
   const resetStockForm = () => {
-    setEditingStockId(null);
     setStockName('');
     setStockQuantity('');
     setStockAmount('');
+    setStockPaidNow('');
+    setStockPaymentMode('CASH');
+    setStockInvoiceNo('');
     setStockImageUri('');
     setStockNote('');
+    setStockProductSearch('');
+    setSelectedStockProduct(null);
   };
 
   const handleSaveExpense = async () => {
@@ -161,51 +180,72 @@ export function AddTransactionModal({
   const handleSaveStockPurchase = async () => {
     const name = stockName.trim();
     if (!name) {
-      Alert.alert('Required', 'Please enter the supplier or product name.');
+      Alert.alert('Required', 'Please enter or select the supplier.');
       return;
     }
 
-    const quantity = stockQuantity.trim();
-    if (!quantity) {
-      Alert.alert('Required', 'Please specify the quantity (e.g., 20 boxes, 50 kg).');
+    if (!selectedStockProduct) {
+      Alert.alert('Required', 'Select the product that was received.');
       return;
     }
 
-    const amountNum = parseFloat(stockAmount.trim());
-    if (isNaN(amountNum) || amountNum <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid amount paid in Rupees.');
+    const quantityNum = Number(stockQuantity.trim());
+    const quantityMilli = Math.round(quantityNum * 1000);
+    if (
+      !Number.isFinite(quantityNum) ||
+      quantityMilli <= 0 ||
+      !Number.isSafeInteger(quantityMilli) ||
+      Math.abs(quantityNum - quantityMilli / 1000) > 0.000001
+    ) {
+      Alert.alert('Invalid Quantity', `Enter a valid quantity in ${selectedStockProduct.unit}.`);
+      return;
+    }
+
+    const amountNum = Number(stockAmount.trim());
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      Alert.alert('Invalid Total', 'Enter the full purchase cost. Use the amount due on credit purchases too.');
+      return;
+    }
+    const paidNowNum = stockPaidNow.trim() ? Number(stockPaidNow.trim()) : 0;
+    if (!Number.isFinite(paidNowNum) || paidNowNum < 0 || paidNowNum > amountNum) {
+      Alert.alert('Invalid Payment', 'Amount paid now must be between ₹0 and the full purchase cost.');
       return;
     }
 
     const amountPaise = Math.round(amountNum * 100);
+    const paidNowPaise = Math.round(paidNowNum * 100);
 
     setLoading(true);
     try {
       const db = await getDatabase();
-      if (editingStockId) {
-        await db.stockPurchases.update(editingStockId, {
-          name,
-          quantity,
-          amount_paise: amountPaise,
-          image_uri: stockImageUri.trim() || null,
-          note: stockNote.trim() || null,
-        });
-        Alert.alert('Updated', 'Stock payment updated successfully.');
-      } else {
-        await db.stockPurchases.create({
-          name,
-          quantity,
-          amount_paise: amountPaise,
-          image_uri: stockImageUri.trim() || null,
-          note: stockNote.trim() || null,
-        });
-        Alert.alert('Success', 'Stock payment recorded successfully.');
-      }
+      const stockService = new StockService(db);
+      const stockResult = await stockService.addStock({
+        productId: selectedStockProduct.id,
+        deltaMilli: quantityMilli,
+        reason: 'PURCHASE',
+        purchaseTotalPaise: amountPaise,
+      });
+      await recordOwnerStockPurchase(db, {
+        productId: selectedStockProduct.id,
+        productName: selectedStockProduct.name,
+        baseQtyMilli: quantityMilli,
+        qtyDisplay: `${quantityNum} ${selectedStockProduct.unit}`,
+        purchaseTotalPaise: amountPaise,
+        amountPaidPaise: paidNowPaise,
+        paymentMethod: paidNowPaise > 0 ? stockPaymentMode : null,
+        invoiceNo: stockInvoiceNo.trim() || null,
+        supplierName: name,
+        billImageUri: stockImageUri || null,
+        stockMovementId: stockResult.movementId,
+        costAlreadyAdded: true,
+        notePrefix: 'Transaction Stock-In',
+      });
 
       resetStockForm();
       await loadHistory();
       requestSync('stock_purchase_save').catch(() => {});
       if (onTransactionSaved) onTransactionSaved();
+      Alert.alert('Success', `${selectedStockProduct.name} stock and supplier payment were recorded.`);
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to save stock payment');
     } finally {
@@ -221,17 +261,6 @@ export function AddTransactionModal({
     setExpenseAmount((record.amount_paise / 100).toString());
     setExpensePaymentMode(record.payment_mode);
     setExpenseNote(record.note || '');
-    setShowHistory(false);
-  };
-
-  const handleStartEditStock = (record: StockPurchaseRecord) => {
-    setActiveTab('STOCK_PAYMENT');
-    setEditingStockId(record.id);
-    setStockName(record.name);
-    setStockQuantity(record.quantity);
-    setStockAmount((record.amount_paise / 100).toString());
-    setStockImageUri(record.image_uri || '');
-    setStockNote(record.note || '');
     setShowHistory(false);
   };
 
@@ -252,22 +281,9 @@ export function AddTransactionModal({
     ]);
   };
 
-  const handleDeleteStock = async (id: string) => {
-    Alert.alert('Delete Stock Payment', 'Are you sure you want to delete this payment record?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          const db = await getDatabase();
-          await db.stockPurchases.delete(id);
-          if (editingStockId === id) resetStockForm();
-          await loadHistory();
-          if (onTransactionSaved) onTransactionSaved();
-        },
-      },
-    ]);
-  };
+  const filteredStockProducts = stockProducts
+    .filter((product) => product.name.toLowerCase().includes(stockProductSearch.trim().toLowerCase()))
+    .slice(0, 8);
 
   return (
     <Modal
@@ -285,7 +301,7 @@ export function AddTransactionModal({
           <View style={styles.headerRow}>
             <View>
               <Text style={styles.headerTitle}>
-                {editingExpenseId || editingStockId ? 'Edit Transaction' : 'Record Transaction'}
+                {editingExpenseId ? 'Edit Transaction' : 'Record Transaction'}
               </Text>
               <Text style={styles.headerSub}>Store Expense & Stock Purchase</Text>
             </View>
@@ -338,9 +354,9 @@ export function AddTransactionModal({
               </Text>
             </TouchableOpacity>
 
-            {(editingExpenseId || editingStockId) && !showHistory ? (
+            {editingExpenseId && !showHistory ? (
               <TouchableOpacity
-                onPress={activeTab === 'EXPENSE' ? resetExpenseForm : resetStockForm}
+                onPress={resetExpenseForm}
                 style={styles.cancelEditBtn}
               >
                 <Text style={styles.cancelEditText}>Cancel Edit</Text>
@@ -415,20 +431,6 @@ export function AddTransactionModal({
                           <Text style={styles.historyItemAmount}>
                             ₹{(purchase.amount_paise / 100).toFixed(2)}
                           </Text>
-                          <View style={styles.historyActionRow}>
-                            <TouchableOpacity
-                              onPress={() => handleStartEditStock(purchase)}
-                              style={styles.editActionBtn}
-                            >
-                              <Text style={styles.editActionText}>Edit</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              onPress={() => handleDeleteStock(purchase.id)}
-                              style={styles.deleteActionBtn}
-                            >
-                              <Text style={styles.deleteActionText}>Delete</Text>
-                            </TouchableOpacity>
-                          </View>
                         </View>
                       </View>
                     ))
@@ -535,30 +537,72 @@ export function AddTransactionModal({
                 </TouchableOpacity>
               </View>
             ) : (
-              /* TAB 2: NEW STOCK PAYMENT FORM */
+              /* TAB 2: PRODUCT STOCK-IN + SUPPLIER PAYMENT */
               <View style={styles.formContainer}>
-                {/* Supplier / Product Name */}
-                <Text style={styles.fieldLabel}>Supplier or Item Name *</Text>
+                <Text style={styles.fieldLabel}>Product received *</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g., Raju Wholesale, Amul Dairy Supply"
+                  placeholder="Search products in stock..."
                   placeholderTextColor="#94A3B8"
-                  value={stockName}
-                  onChangeText={setStockName}
+                  value={selectedStockProduct?.name ?? stockProductSearch}
+                  onChangeText={(value) => {
+                    setSelectedStockProduct(null);
+                    setStockProductSearch(value);
+                  }}
                 />
+                {!selectedStockProduct && filteredStockProducts.length > 0 ? (
+                  <View style={styles.productPickerList}>
+                    {filteredStockProducts.map((product) => (
+                      <TouchableOpacity
+                        key={product.id}
+                        style={styles.productPickerItem}
+                        onPress={() => {
+                          setSelectedStockProduct(product);
+                          setStockProductSearch(product.name);
+                        }}
+                      >
+                        <Text style={styles.productPickerName}>{product.name}</Text>
+                        <Text style={styles.productPickerStock}>
+                          {`${(product.stock_milli / 1000).toFixed(2)} ${product.unit} in stock`}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
 
-                {/* Quantity */}
-                <Text style={styles.fieldLabel}>Quantity *</Text>
+                <Text style={styles.fieldLabel}>Quantity received {selectedStockProduct ? `(${selectedStockProduct.unit})` : ''} *</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g., 20 boxes, 100 kg, 50 pcs"
+                  placeholder="e.g., 20"
                   placeholderTextColor="#94A3B8"
+                  keyboardType="decimal-pad"
                   value={stockQuantity}
                   onChangeText={setStockQuantity}
                 />
 
-                {/* Amount Paid */}
-                <Text style={styles.fieldLabel}>Total Amount Paid (₹) *</Text>
+                <Text style={styles.fieldLabel}>Supplier *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Search or enter seller name"
+                  placeholderTextColor="#94A3B8"
+                  value={stockName}
+                  onChangeText={setStockName}
+                />
+                {stockSuppliers.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.supplierPickerRow}>
+                    {stockSuppliers.map((supplier) => (
+                      <TouchableOpacity
+                        key={supplier.id}
+                        style={[styles.supplierChip, stockName.trim().toLowerCase() === supplier.name.toLowerCase() && styles.supplierChipActive]}
+                        onPress={() => setStockName(supplier.name)}
+                      >
+                        <Text style={styles.supplierChipText}>{supplier.name}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                ) : null}
+
+                <Text style={styles.fieldLabel}>Full purchase cost (₹) *</Text>
                 <View style={styles.amountInputRow}>
                   <Text style={styles.currencyPrefix}>₹</Text>
                   <TextInput
@@ -571,39 +615,77 @@ export function AddTransactionModal({
                   />
                 </View>
 
-                {/* Image / Bill Attachment */}
-                <Text style={styles.fieldLabel}>Bill or Receipt Image (Optional)</Text>
-                <View style={styles.imageAttachCard}>
+                <Text style={styles.fieldLabel}>Paid now (₹); remaining amount stays due</Text>
+                <View style={styles.amountInputRow}>
+                  <Text style={styles.currencyPrefix}>₹</Text>
                   <TextInput
-                    style={styles.imageUriInput}
-                    placeholder="Enter bill photo path or URL (e.g. /bills/104.jpg)"
+                    style={styles.amountInput}
+                    placeholder="0.00"
                     placeholderTextColor="#94A3B8"
-                    value={stockImageUri}
-                    onChangeText={setStockImageUri}
+                    keyboardType="numeric"
+                    value={stockPaidNow}
+                    onChangeText={setStockPaidNow}
                   />
-                  <TouchableOpacity
-                    style={styles.quickAttachBtn}
-                    onPress={() => {
-                      // Pre-fill a timestamped receipt reference if empty
-                      if (!stockImageUri) {
-                        setStockImageUri(`bill_${Date.now()}.jpg`);
-                      }
-                    }}
-                  >
-                    <Text style={styles.quickAttachText}>Attach Receipt</Text>
-                  </TouchableOpacity>
+                </View>
+                <Text style={styles.fieldLabel}>Payment method</Text>
+                <View style={styles.modeRow}>
+                  {(['CASH', 'UPI', 'BANK'] as const).map((mode) => (
+                    <TouchableOpacity
+                      key={mode}
+                      style={[styles.modeBtn, stockPaymentMode === mode && styles.modeBtnActive]}
+                      onPress={() => setStockPaymentMode(mode)}
+                    >
+                      <Text style={[styles.modeBtnText, stockPaymentMode === mode && styles.modeBtnTextActive]}>{mode}</Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
 
-                {/* Note */}
-                <Text style={styles.fieldLabel}>Invoice Number or Note</Text>
+                <Text style={styles.fieldLabel}>Invoice number (optional)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Invoice / bill number"
+                  placeholderTextColor="#94A3B8"
+                  value={stockInvoiceNo}
+                  onChangeText={setStockInvoiceNo}
+                />
+
+                <Text style={styles.fieldLabel}>Purchase bill image (optional)</Text>
+                <View style={styles.modeRow}>
+                  <TouchableOpacity
+                    style={styles.modeBtn}
+                    onPress={async () => {
+                      const uri = await pickAndPersistBillImage('camera');
+                      if (uri) setStockImageUri(uri);
+                    }}
+                  >
+                    <Text style={styles.modeBtnText}>Camera</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.modeBtn}
+                    onPress={async () => {
+                      const uri = await pickAndPersistBillImage('gallery');
+                      if (uri) setStockImageUri(uri);
+                    }}
+                  >
+                    <Text style={styles.modeBtnText}>Gallery</Text>
+                  </TouchableOpacity>
+                </View>
+                {stockImageUri ? <Text style={styles.imageAttachedLabel}>Bill image attached</Text> : null}
+
+                <Text style={styles.fieldLabel}>Note (optional)</Text>
                 <TextInput
                   style={[styles.input, { height: 60, textAlignVertical: 'top' }]}
-                  placeholder="e.g., Invoice #892, Paid via NEFT..."
+                  placeholder="Purchase details"
                   placeholderTextColor="#94A3B8"
                   multiline
                   value={stockNote}
                   onChangeText={setStockNote}
                 />
+                {stockAmount.trim() && Number.isFinite(Number(stockAmount)) ? (
+                  <Text style={styles.fieldLabel}>
+                    Due after this purchase: ₹{Math.max(0, Number(stockAmount) - (Number(stockPaidNow) || 0)).toFixed(2)}
+                  </Text>
+                ) : null}
 
                 {/* Submit Button */}
                 <TouchableOpacity
@@ -615,9 +697,7 @@ export function AddTransactionModal({
                   {loading ? (
                     <ActivityIndicator color="#FFFFFF" />
                   ) : (
-                    <Text style={styles.submitBtnText}>
-                      {editingStockId ? 'Save Changes' : '+ Save Stock Payment'}
-                    </Text>
+                    <Text style={styles.submitBtnText}>+ Record Stock & Payment</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -797,6 +877,52 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 14,
     color: '#0F172A',
+  },
+  productPickerList: {
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  productPickerItem: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  productPickerName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  productPickerStock: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  supplierPickerRow: {
+    marginTop: 8,
+    maxHeight: 40,
+  },
+  supplierChip: {
+    marginRight: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+  },
+  supplierChipActive: {
+    backgroundColor: '#FFEDD5',
+    borderColor: '#EA580C',
+    borderWidth: 1,
+  },
+  supplierChipText: {
+    fontSize: 12,
+    color: '#334155',
+    fontWeight: '600',
   },
   amountInputRow: {
     flexDirection: 'row',

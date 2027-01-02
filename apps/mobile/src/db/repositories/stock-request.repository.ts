@@ -129,10 +129,11 @@ export class StockRequestRepository implements IStockRequestRepository {
       SET status = ?,
           reviewed_by = ?,
           reviewed_at = ?,
-          review_note = ?
+          review_note = ?,
+          delta_milli = COALESCE(?, delta_milli)
       WHERE id = ?;
       `,
-      [input.decision, input.reviewedBy, reviewedAt, input.reviewNote ?? null, input.requestId],
+      [input.decision, input.reviewedBy, reviewedAt, input.reviewNote ?? null, input.approvedDeltaMilli ?? null, input.requestId],
     );
   }
 
@@ -146,6 +147,7 @@ export class StockRequestRepository implements IStockRequestRepository {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        delta_milli = excluded.delta_milli,
         status = excluded.status,
         reviewed_by = excluded.reviewed_by,
         reviewed_at = excluded.reviewed_at,

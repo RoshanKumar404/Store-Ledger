@@ -20,7 +20,7 @@ import { StockRequestService } from '../../services/stock-request.service';
 import {
   listActiveSuppliers,
   pickAndPersistBillImage,
-  recordPurchaseDetailsForStockIn,
+  recordOwnerStockPurchase,
 } from '../../services/stock-purchase-analytics';
 import { runSyncCycle } from '../../services/sync.service';
 import { useSessionStore } from '../../store/session.store';
@@ -32,7 +32,6 @@ import {
   isCountableUnit,
   formatMixedStock,
   type StockRequestReason,
-  type SupplierPaymentMethod,
   type UnitOption,
 } from '@kirana/shared';
 import type { ProductWithStock } from '../../db/repositories/interfaces/product.interface';
@@ -75,13 +74,13 @@ export function StockSheetModal({
   const [requestNote, setRequestNote] = useState('');
   const [countedQty, setCountedQty] = useState('');
   const [purchasePriceRupees, setPurchasePriceRupees] = useState('');
+  const [paidNowRupees, setPaidNowRupees] = useState('0');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [supplierPaymentMethod, setSupplierPaymentMethod] = useState<'CASH' | 'UPI' | 'BANK'>('CASH');
   const [sellingPriceRupees, setSellingPriceRupees] = useState('');
   const [supplierName, setSupplierName] = useState('');
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
-  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'CREDIT' | 'PARTIAL'>('PAID');
-  const [paidAmountRupees, setPaidAmountRupees] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<SupplierPaymentMethod>('CASH');
   const [billImageUri, setBillImageUri] = useState<string | null>(null);
   const [showBillPreview, setShowBillPreview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -104,12 +103,12 @@ export function StockSheetModal({
       setRequestNote('');
       setCountedQty('');
       setPurchasePriceRupees('');
+      setPaidNowRupees('0');
+      setInvoiceNo('');
+      setSupplierPaymentMethod('CASH');
       setSellingPriceRupees(String(Number((product.price_paise / 100).toFixed(2))));
       setSupplierName('');
       setSelectedSupplierId(null);
-      setPaymentStatus('PAID');
-      setPaidAmountRupees('');
-      setPaymentMethod('CASH');
       setBillImageUri(null);
       setShowBillPreview(false);
       setErrorMessage(null);
@@ -257,6 +256,30 @@ export function StockSheetModal({
       !isEmployee && stockInReason === 'PURCHASE' && parsedPurchasePrice > 0
         ? Math.round(parsedPurchasePrice * 100)
         : undefined;
+    const paidText = paidNowRupees.trim();
+    if (!isEmployee && stockInReason === 'PURCHASE' && paidText && !/^\d+(\.\d{1,2})?$/.test(paidText)) {
+      setErrorMessage('Enter amount paid now in rupees (up to 2 decimal places)');
+      return;
+    }
+    const amountPaidPaise = !isEmployee && stockInReason === 'PURCHASE' && paidText
+      ? Math.round(Number(paidText) * 100)
+      : 0;
+    if (purchaseTotalPaise === undefined && amountPaidPaise > 0) {
+      setErrorMessage('Enter the purchase total before recording a payment');
+      return;
+    }
+    if (purchaseTotalPaise !== undefined && amountPaidPaise > purchaseTotalPaise) {
+      setErrorMessage('Amount paid now cannot be greater than the purchase total');
+      return;
+    }
+    if (purchaseTotalPaise !== undefined && !selectedSupplierId && !supplierName.trim()) {
+      setErrorMessage('Select or enter the supplier to record this purchase');
+      return;
+    }
+    if (purchaseTotalPaise === undefined && (invoiceNo.trim() || billImageUri || selectedSupplierId || supplierName.trim())) {
+      setErrorMessage('Enter the bill total to save supplier, invoice, or bill details');
+      return;
+    }
     const sellingPriceText = sellingPriceRupees.trim();
     if (
       !isEmployee &&
@@ -271,23 +294,6 @@ export function StockSheetModal({
       !isEmployee && stockInReason === 'PURCHASE' && sellingPriceText
         ? Math.round(Number(sellingPriceText) * 100)
         : undefined;
-    let paidAmountPaise: number | undefined = purchaseTotalPaise;
-    if (!isEmployee && stockInReason === 'PURCHASE' && purchaseTotalPaise !== undefined) {
-      if (paymentStatus === 'CREDIT') {
-        paidAmountPaise = 0;
-      } else if (paymentStatus === 'PARTIAL') {
-        const pt = paidAmountRupees.trim();
-        if (!pt || !/^\d+(\.\d{1,2})?$/.test(pt)) {
-          setErrorMessage('Enter a valid paid amount in rupees (up to 2 decimal places)');
-          return;
-        }
-        paidAmountPaise = Math.round(Number(pt) * 100);
-        if (paidAmountPaise > purchaseTotalPaise) {
-          setErrorMessage('Paid amount cannot exceed total cost price');
-          return;
-        }
-      }
-    }
     if (isEmployee && requestDirection === 'REMOVE' && stockInMilli > product.stock_milli) {
       const avail = Number((product.stock_milli / 1000).toFixed(3)).toString();
       setErrorMessage(`Cannot remove more than available stock (${avail} ${product.unit}). Stock cannot be negative.`);
@@ -346,19 +352,22 @@ export function StockSheetModal({
           ? `${Number((twoBoxComputed.packQtyMilli / 1000).toFixed(3))} ${activePackUnit.name} + ${Number((twoBoxComputed.looseBaseMilli / 1000).toFixed(3))} ${product.unit}`
           : `${Number(((entryMeta?.qtyMilli ?? stockInMilli) / 1000).toFixed(3))} ${entryMeta?.unitName ?? product.unit}`;
 
-      await recordPurchaseDetailsForStockIn(db, {
+      await recordOwnerStockPurchase(db, {
         productId: product.id,
         productName: product.name,
         baseQtyMilli: stockInMilli,
         qtyDisplay,
         purchaseTotalPaise,
+        amountPaidPaise,
+        paymentMethod: amountPaidPaise > 0 ? supplierPaymentMethod : null,
+        invoiceNo,
+        costAlreadyAdded: purchaseTotalPaise !== undefined,
         supplierId: selectedSupplierId,
         supplierName,
         billImageUri,
+        stockMovementId: result.movementId,
         newSellingPricePaise,
         currentSellingPricePaise: product.price_paise,
-        paidAmountPaise,
-        paymentMethod,
         notePrefix: `Stock-In (${stockInReason})`,
       });
 
@@ -697,6 +706,44 @@ export function StockSheetModal({
 
                     <View>
                       <Text style={styles.subLabel}>From Seller / Supplier (optional)</Text>
+                      {suppliers.length > 0 ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
+                        >
+                          {suppliers.map((sup) => {
+                            const active = selectedSupplierId === sup.id;
+                            return (
+                              <TouchableOpacity
+                                key={sup.id}
+                                style={[
+                                  styles.unitMeasureChip,
+                                  active && styles.unitMeasureChipActive,
+                                ]}
+                                onPress={() => {
+                                  if (active) {
+                                    setSelectedSupplierId(null);
+                                    setSupplierName('');
+                                  } else {
+                                    setSelectedSupplierId(sup.id);
+                                    setSupplierName(sup.name);
+                                  }
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.unitMeasureText,
+                                    active && styles.unitMeasureTextActive,
+                                  ]}
+                                >
+                                  {sup.name}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </ScrollView>
+                      ) : null}
                       <TextInput
                         style={styles.noteInput}
                         value={supplierName}
@@ -704,113 +751,49 @@ export function StockSheetModal({
                           setSupplierName(txt);
                           setSelectedSupplierId(null);
                         }}
-                        placeholder="Search or type seller / supplier name"
+                        placeholder="Type seller / supplier name (e.g. Sharma Traders)"
                         placeholderTextColor={theme.colors.text.muted}
                       />
-                      {suppliers.length > 0 ? (
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={{ gap: 6, paddingTop: 6 }}
-                        >
-                          {suppliers
-                            .filter(
-                              (sup) =>
-                                !supplierName.trim() ||
-                                sup.name.toLowerCase().includes(supplierName.trim().toLowerCase()),
-                            )
-                            .map((sup) => {
-                              const active = selectedSupplierId === sup.id;
-                              return (
-                                <TouchableOpacity
-                                  key={sup.id}
-                                  style={[
-                                    styles.unitMeasureChip,
-                                    active && styles.unitMeasureChipActive,
-                                  ]}
-                                  onPress={() => {
-                                    if (active) {
-                                      setSelectedSupplierId(null);
-                                      setSupplierName('');
-                                    } else {
-                                      setSelectedSupplierId(sup.id);
-                                      setSupplierName(sup.name);
-                                    }
-                                  }}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.unitMeasureText,
-                                      active && styles.unitMeasureTextActive,
-                                    ]}
-                                  >
-                                    {sup.name}
-                                  </Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                        </ScrollView>
-                      ) : null}
                     </View>
 
-                    {purchasePriceRupees.trim() && Number(purchasePriceRupees) > 0 ? (
-                      <View>
-                        <Text style={styles.subLabel}>Supplier Payment</Text>
-                        <View style={styles.reasonRow}>
-                          {(['PAID', 'CREDIT', 'PARTIAL'] as const).map((st) => (
-                            <TouchableOpacity
-                              key={st}
-                              style={[
-                                styles.reasonOption,
-                                paymentStatus === st && styles.reasonOptionActive,
-                              ]}
-                              onPress={() => setPaymentStatus(st)}
-                            >
-                              <Text
-                                style={[
-                                  styles.reasonText,
-                                  paymentStatus === st && styles.reasonTextActive,
-                                ]}
-                              >
-                                {st === 'PAID' ? 'Paid' : st === 'CREDIT' ? 'Credit' : 'Partial'}
-                              </Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                        {paymentStatus === 'PARTIAL' ? (
-                          <TextInput
-                            style={[styles.noteInput, { marginTop: 8 }]}
-                            value={paidAmountRupees}
-                            onChangeText={setPaidAmountRupees}
-                            keyboardType="decimal-pad"
-                            placeholder="Paid now (₹)"
-                            placeholderTextColor={theme.colors.text.muted}
-                          />
-                        ) : null}
-                        {paymentStatus !== 'CREDIT' ? (
-                          <View style={[styles.reasonRow, { marginTop: 8 }]}>
-                            {(['CASH', 'UPI', 'BANK'] as const).map((m) => (
-                              <TouchableOpacity
-                                key={m}
-                                style={[
-                                  styles.reasonOption,
-                                  paymentMethod === m && styles.reasonOptionActive,
-                                ]}
-                                onPress={() => setPaymentMethod(m)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.reasonText,
-                                    paymentMethod === m && styles.reasonTextActive,
-                                  ]}
-                                >
-                                  {m}
-                                </Text>
-                              </TouchableOpacity>
-                            ))}
-                          </View>
-                        ) : null}
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.subLabel}>Invoice Number (optional)</Text>
+                        <TextInput
+                          style={styles.mainInput}
+                          value={invoiceNo}
+                          onChangeText={setInvoiceNo}
+                          placeholder="Invoice / bill no."
+                        />
                       </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.subLabel}>Paid Now (₹)</Text>
+                        <TextInput
+                          style={styles.mainInput}
+                          value={paidNowRupees}
+                          onChangeText={setPaidNowRupees}
+                          keyboardType="decimal-pad"
+                          placeholder="0 for credit"
+                        />
+                      </View>
+                    </View>
+                    {Number(paidNowRupees || 0) > 0 ? (
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        {(['CASH', 'UPI', 'BANK'] as const).map((method) => (
+                          <TouchableOpacity
+                            key={method}
+                            style={[styles.quickChip, supplierPaymentMethod === method && styles.reasonOptionActive]}
+                            onPress={() => setSupplierPaymentMethod(method)}
+                          >
+                            <Text style={styles.quickChipText}>{method}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    ) : null}
+                    {purchasePriceRupees.trim() ? (
+                      <Text style={{ fontSize: 12, color: theme.colors.text.secondary }}>
+                        Due after stock-in: ₹{Math.max(0, Number(purchasePriceRupees || 0) - Number(paidNowRupees || 0)).toFixed(2)}
+                      </Text>
                     ) : null}
 
                     <View

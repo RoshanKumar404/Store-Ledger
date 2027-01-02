@@ -26,6 +26,7 @@ const REPORT_CARDS = [
   { id: 'customers', badge: 'C', color: theme.colors.brand.primary, title: 'Customers', sub: 'Bought, paid, udhaar' },
   { id: 'udhaar', badge: 'U', color: theme.colors.brand.amber, title: 'Udhaar', sub: 'Aging and collections' },
   { id: 'suppliers', badge: 'S', color: theme.colors.brand.accentDark, title: 'Suppliers', sub: 'Purchased, paid, rest' },
+  { id: 'purchase_bills', badge: 'B', color: theme.colors.brand.primaryDark, title: 'Purchase bills', sub: 'Stock receipts and bill photos' },
   { id: 'products', badge: 'P', color: theme.colors.brand.accent, title: 'Products', sub: 'Top, slow, ABC' },
   { id: 'stock_health', badge: 'K', color: theme.colors.brand.amberDark, title: 'Stock health', sub: 'Reorder, days of cover' },
   { id: 'staff_performance', badge: 'M', color: theme.colors.brand.accent, title: 'Salesmen', sub: 'Sales per salesman' },
@@ -66,7 +67,7 @@ function fmtRs(paise: number): string {
   return `₹${r.toLocaleString('en-IN')}`;
 }
 
-export function AnalyticsHubScreen() {
+export function AnalyticsHubScreen({ refreshToken = 0 }: { refreshToken?: number }) {
   const [preset, setPreset] = useState<PresetId>('month');
   const [minDateMs, setMinDateMs] = useState<number>(() => Date.now());
   const [customRange, setCustomRange] = useState<{ fromMs: number; toMs: number } | null>(null);
@@ -123,7 +124,7 @@ export function AnalyticsHubScreen() {
 
   useEffect(() => {
     loadHub();
-  }, [loadHub]);
+  }, [loadHub, refreshToken]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
