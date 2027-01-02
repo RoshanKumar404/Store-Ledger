@@ -892,41 +892,6 @@ export function ProductFormModal({
                 <Text style={[styles.inputLabel, { marginTop: 14 }]}>
                   From Seller / Supplier (Optional)
                 </Text>
-                {suppliers.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6, paddingBottom: 6 }}
-                  >
-                    {suppliers.map((sup) => {
-                      const active = selectedSupplierId === sup.id;
-                      return (
-                        <TouchableOpacity
-                          key={sup.id}
-                          style={[styles.unitChip, active && styles.unitChipSelected]}
-                          onPress={() => {
-                            if (active) {
-                              setSelectedSupplierId(null);
-                              setSupplierName('');
-                            } else {
-                              setSelectedSupplierId(sup.id);
-                              setSupplierName(sup.name);
-                            }
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.unitChipText,
-                              active && styles.unitChipTextSelected,
-                            ]}
-                          >
-                            {sup.name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
                 <TextInput
                   style={styles.input}
                   value={supplierName}
@@ -934,10 +899,51 @@ export function ProductFormModal({
                     setSupplierName(txt);
                     setSelectedSupplierId(null);
                   }}
-                  placeholder="Type seller / supplier name"
+                  placeholder="Search or type seller / supplier name"
                   placeholderTextColor={theme.colors.text.muted}
                   editable={!isSubmitting}
                 />
+                {suppliers.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 6, paddingTop: 6 }}
+                  >
+                    {suppliers
+                      .filter(
+                        (sup) =>
+                          !supplierName.trim() ||
+                          sup.name.toLowerCase().includes(supplierName.trim().toLowerCase()),
+                      )
+                      .map((sup) => {
+                        const active = selectedSupplierId === sup.id;
+                        return (
+                          <TouchableOpacity
+                            key={sup.id}
+                            style={[styles.unitChip, active && styles.unitChipSelected]}
+                            onPress={() => {
+                              if (active) {
+                                setSelectedSupplierId(null);
+                                setSupplierName('');
+                              } else {
+                                setSelectedSupplierId(sup.id);
+                                setSupplierName(sup.name);
+                              }
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.unitChipText,
+                                active && styles.unitChipTextSelected,
+                              ]}
+                            >
+                              {sup.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </ScrollView>
+                ) : null}
 
                 <Text style={[styles.inputLabel, { marginTop: 14 }]}>
                   Batch Purchase Bill Image (Optional)

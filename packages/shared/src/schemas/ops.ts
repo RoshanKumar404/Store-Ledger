@@ -453,6 +453,7 @@ export const PurchaseCreatePayloadSchema = z
     total_paise: z.number().int().nonnegative().max(LIMITS.MAX_PRICE_PAISE),
     bought_at: z.number().int(),
     items: z.array(PurchaseItemSchema).min(1, 'Purchase must contain at least one item'),
+    skip_stock_movement: z.boolean().optional(),
   })
   .strict();
 

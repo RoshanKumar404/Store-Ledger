@@ -827,15 +827,17 @@ async function applyOp(
         );
         await appendChangeLog(client, shopId, 'purchase_item', item.id, op.opId);
 
-        // Add purchase stock movement
-        const movementId = crypto.randomUUID();
-        await client.query(
-          `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
-           VALUES ($1, $2, $3, $4, $5, 'PURCHASE', $6, to_timestamp($7 / 1000.0))`,
-          [movementId, shopId, item.product_id, userId, item.qty_milli, p.id, p.bought_at],
-        );
-        await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
-        await updateStockLevelProjection(client, shopId, item.product_id, item.qty_milli, op.opId);
+        if (!p.skip_stock_movement) {
+          // Add purchase stock movement
+          const movementId = crypto.randomUUID();
+          await client.query(
+            `INSERT INTO stock_movement (id, shop_id, product_id, created_by, delta_milli, reason, ref_id, at)
+             VALUES ($1, $2, $3, $4, $5, 'PURCHASE', $6, to_timestamp($7 / 1000.0))`,
+            [movementId, shopId, item.product_id, userId, item.qty_milli, p.id, p.bought_at],
+          );
+          await appendChangeLog(client, shopId, 'stock_movement', movementId, op.opId);
+          await updateStockLevelProjection(client, shopId, item.product_id, item.qty_milli, op.opId);
+        }
 
         // Compute moving average cost (§3.3)
         const currentCostRes = await client.query<{ avg_cost_paise: string }>(
@@ -849,7 +851,7 @@ async function applyOp(
           [shopId, item.product_id],
         );
         const stockAfter = Number(stockRes.rows[0]?.stock_milli ?? item.qty_milli);
-        const stockBefore = stockAfter - item.qty_milli;
+        const stockBefore = Math.max(0, stockAfter - item.qty_milli);
 
         const newAvg = calculateMovingAverageCost(
           stockBefore,

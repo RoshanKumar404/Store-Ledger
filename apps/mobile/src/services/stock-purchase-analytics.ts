@@ -1,7 +1,14 @@
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
-import { OP_TYPES, SupplierCreatePayloadSchema, calculateMovingAverageCost } from '@kirana/shared';
+import {
+  OP_TYPES,
+  PurchaseCreatePayloadSchema,
+  SupplierCreatePayloadSchema,
+  SupplierPaymentPayloadSchema,
+  calculateMovingAverageCost,
+  type SupplierPaymentMethod,
+} from '@kirana/shared';
 import { AppDatabase } from '../db/database';
 import { generateUuid } from '../db/utils/id-generator';
 import { ProductService } from './product.service';
@@ -17,6 +24,8 @@ export interface RecordPurchaseDetailsInput {
   billImageUri?: string | null;
   newSellingPricePaise?: number;
   currentSellingPricePaise?: number;
+  paidAmountPaise?: number;
+  paymentMethod?: SupplierPaymentMethod;
   notePrefix?: string;
 }
 
@@ -194,6 +203,22 @@ export async function recordPurchaseDetailsForStockIn(
       const purchaseItemId = generateUuid();
       const unitCostPaise = Math.round((amountPaise * 1000) / input.baseQtyMilli);
 
+      const purchasePayload = PurchaseCreatePayloadSchema.parse({
+        id: purchaseId,
+        supplier_id: resolvedSupplierId,
+        total_paise: amountPaise,
+        bought_at: now,
+        skip_stock_movement: true,
+        items: [
+          {
+            id: purchaseItemId,
+            product_id: input.productId,
+            qty_milli: input.baseQtyMilli,
+            unit_cost_paise: unitCostPaise,
+          },
+        ],
+      });
+
       await db.driver
         .runAsync(
           `INSERT INTO purchase (id, supplier_id, total_paise, invoice_no, purchased_at)
@@ -208,6 +233,40 @@ export async function recordPurchaseDetailsForStockIn(
           [purchaseItemId, purchaseId, input.productId, input.baseQtyMilli, unitCostPaise, amountPaise],
         )
         .catch(() => {});
+      await db.outbox.enqueue({
+        op_id: generateUuid(),
+        type: OP_TYPES.PURCHASE_CREATE,
+        payload: purchasePayload,
+      });
+
+      const paidPaise = Math.min(
+        amountPaise,
+        Math.max(0, input.paidAmountPaise ?? amountPaise),
+      );
+      if (paidPaise > 0) {
+        const paymentId = generateUuid();
+        const method: SupplierPaymentMethod = input.paymentMethod ?? 'CASH';
+        const payPayload = SupplierPaymentPayloadSchema.parse({
+          id: paymentId,
+          supplier_id: resolvedSupplierId,
+          purchase_id: purchaseId,
+          amount_paise: paidPaise,
+          method,
+          paid_at: now,
+        });
+        await db.driver
+          .runAsync(
+            `INSERT INTO supplier_payment (id, supplier_id, amount_paise, payment_mode, paid_at, note)
+             VALUES (?, ?, ?, ?, ?, ?);`,
+            [paymentId, resolvedSupplierId, paidPaise, method, now, input.notePrefix ?? 'Stock-In'],
+          )
+          .catch(() => {});
+        await db.outbox.enqueue({
+          op_id: generateUuid(),
+          type: OP_TYPES.SUPPLIER_PAYMENT,
+          payload: payPayload,
+        });
+      }
     }
   }
 
