@@ -1,6 +1,6 @@
 import { theme } from '../theme/tokens';
 
-export type DockTab = 'ADD' | 'SALES' | 'STOCK' | 'CUSTOMERS' | 'REPORT';
+export type DockTab = 'ADD' | 'SALES' | 'STOCK' | 'CUSTOMERS' | 'REPORT' | 'ANALYTICS' | 'ATTENDANCE';
 
 export interface DockTabItem {
   id: DockTab;
@@ -13,6 +13,8 @@ export const DOCK_TABS: DockTabItem[] = [
   { id: 'SALES', label: 'Sales', icon: 'cart' },
   { id: 'STOCK', label: 'Stock', icon: 'cube' },
   { id: 'REPORT', label: 'Report', icon: 'stats-chart' },
+  { id: 'ANALYTICS', label: 'Analytics', icon: 'analytics' },
+  { id: 'ATTENDANCE', label: 'Attend', icon: 'calendar' },
 ];
 
 export interface FloatingDockStyleDescriptor {

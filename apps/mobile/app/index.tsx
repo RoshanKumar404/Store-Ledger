@@ -30,6 +30,8 @@ import { ProductCatalogScreen } from '../src/screens/ProductCatalogScreen';
 import { CustomerListScreen } from '../src/screens/CustomerListScreen';
 import { SellScreen } from '../src/screens/SellScreen';
 import { TodayScreen } from '../src/screens/TodayScreen';
+import { AnalyticsHubScreen } from '../src/screens/AnalyticsHubScreen';
+import { AttendanceSheetScreen } from '../src/components/analytics/AttendanceSheetScreen';
 import { SettingsModal } from '../src/components/settings/SettingsModal';
 import { AddTransactionModal } from '../src/components/transactions/AddTransactionModal';
 import { TactilePressable } from '../src/components/common/TactilePressable';
@@ -349,6 +351,14 @@ export default function DashboardScreen() {
   }
 
   const renderActiveScreen = () => {
+    if (activeDockTab === 'ANALYTICS' && user?.role === 'OWNER') {
+      return <AnalyticsHubScreen />;
+    }
+
+    if (activeDockTab === 'ATTENDANCE') {
+      return <AttendanceSheetScreen />;
+    }
+
     if (activeDockTab === 'REPORT' && canViewReports) {
       return (
         <TodayScreen
@@ -405,6 +415,8 @@ export default function DashboardScreen() {
 
   const availableTabs = DOCK_TABS.filter((tab) => {
     if (tab.id === 'REPORT') return canViewReports;
+    if (tab.id === 'ANALYTICS') return user?.role === 'OWNER';
+    if (tab.id === 'ATTENDANCE') return user?.role !== 'OWNER';
     if (tab.id === 'SALES') return canSell;
     if (tab.id === 'STOCK') return canViewStock;
     if (tab.id === 'ADD') return user?.role === 'OWNER';
